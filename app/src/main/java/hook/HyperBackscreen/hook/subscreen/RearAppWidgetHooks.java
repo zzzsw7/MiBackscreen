@@ -82,6 +82,14 @@ public final class RearAppWidgetHooks {
 
     public void install(@NonNull ClassLoader classLoader) {
         try {
+            // 没有选任何小部件时不要碰宿主的卡片面板：这套 hook 会重排
+            // SmartAssistantPanel 的页面列表与当前页下标，宿主自己的卡片（音乐卡片
+            // 就是其中一页）一旦被卷进去就可能整页消失，表现为"背屏原生音乐控件不见了"。
+            // 功能没开时保持宿主原样，等用户真的选了小部件再装。
+            if (currentSelection().isEmpty()) {
+                module.log(Log.INFO, TAG, "Rear widget: nothing selected, host panel left alone");
+                return;
+            }
             installPanelHook(classLoader);
             installHostViewHook();
             installTapForwarding(classLoader);
