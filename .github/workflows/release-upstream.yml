@@ -1,0 +1,88 @@
+name: Release on upstream release
+
+# 上游发版后自动构建并在这里发一个正式 release：模块「应用更新」读的是本仓库的 releases。
+# tag 用 `<上游 tag>-<run>`，版本号比装着的上游版更靠后，更新才会被提示。
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-upstream
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Find upstream release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(curl -sS https://api.github.com/repos/chuan2033/MiBackscreen/releases/latest \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('tag_name',''))")
+          curl -sS https://api.github.com/repos/chuan2033/MiBackscreen/releases/latest \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('body') or '').replace('\r',''))" > upstream-notes.md
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ -z "$TAG" ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          elif gh release list --repo "$GITHUB_REPOSITORY" --limit 50 | awk '{print $1}' | grep -q "^v\?${TAG#v}-"; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=0" >> "$GITHUB_OUTPUT"
+          fi
+          echo "upstream=$TAG"
+
+      - uses: actions/setup-java@v4
+        if: steps.upstream.outputs.skip == '0'
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        if: steps.upstream.outputs.skip == '0'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Build release
+        if: steps.upstream.outputs.skip == '0'
+        env:
+          RELEASE_STORE_FILE: ci/debug.keystore
+          RELEASE_STORE_PASSWORD: android
+          RELEASE_KEY_ALIAS: androiddebugkey
+          RELEASE_KEY_PASSWORD: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Prepare asset
+        if: steps.upstream.outputs.skip == '0'
+        env:
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          OUT="${UPSTREAM_TAG#v}-${{ github.run_number }}"
+          echo "TAG=v$OUT" >> "$GITHUB_ENV"
+          mkdir -p out
+          find app/build/outputs/apk/release -name '*.apk' -exec cp {} "out/MiBackscreen-$OUT.apk" \;
+          ls -l out
+
+      - name: Publish release
+        if: steps.upstream.outputs.skip == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --notes-file upstream-notes.md \
+            "out/MiBackscreen-${TAG#v}.apk"

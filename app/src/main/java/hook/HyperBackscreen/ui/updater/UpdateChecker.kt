@@ -43,7 +43,7 @@ sealed interface UpdateCheckResult {
 object UpdateChecker {
 
     private const val RELEASES_URL =
-        "https://api.github.com/repos/chuan2033/MiBackscreen/releases"
+        "https://api.github.com/repos/zzzsw7/MiBackscreen/releases"
     private const val MIN_INTERVAL_MS = 10L * 60 * 1000
 
     @Volatile
