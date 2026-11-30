@@ -81,6 +81,13 @@ public final class RearAppWidgetHooks {
 
     public void install(@NonNull ClassLoader classLoader) {
         try {
+            // 没有选任何小部件时不要碰宿主的卡片面板：installPanelHook 会在面板被捕获 3 秒后用
+            // 快照列表 reapply 一次，期间宿主新加的卡片（音乐卡片就是该面板里的一页）会被覆盖掉，
+            // 表现为"启用本模块后背屏原生音乐控件消失"。没有模块页就没有可 reapply 的东西。
+            if (currentSelection().isEmpty()) {
+                module.log(Log.INFO, TAG, "Rear widget: nothing selected, host panel left alone");
+                return;
+            }
             installPanelHook(classLoader);
             installHostViewHook();
             installTapForwarding(classLoader);
