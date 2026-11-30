@@ -34,7 +34,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if [ -z "$TAG" ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
-          elif gh release list --repo "$GITHUB_REPOSITORY" --limit 50 | awk '{print $1}' | grep -q "^v\?${TAG#v}-"; then
+          elif gh release list --repo "$GITHUB_REPOSITORY" --limit 50 | awk '{print $1}' | grep -q "^v\?${TAG#v}\." ; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
           else
             echo "skip=0" >> "$GITHUB_OUTPUT"
@@ -92,7 +92,9 @@ jobs:
         run: |
           # 版本号和 release tag 保持一致：`1.3.0-<run>`
           SUFFIX=$(($(date +%s) / 60))
-          VER="${UPSTREAM_TAG#v}-$SUFFIX"
+          # 用点号接编号（1.3.0.123）：模块自己的版本比较是按 "." 分段逐段转整数，
+          # "1.3.0-123" 的第三段会被当成 0，永远等于 "1.3.0-4"，所以不会提示更新。
+          VER="${UPSTREAM_TAG#v}.$SUFFIX"
           echo "VER=$VER" >> "$GITHUB_ENV"
           chmod +x gradlew
           MB_VERSION_NAME="$VER" MB_VERSION_CODE="$((17 + SUFFIX))" \
