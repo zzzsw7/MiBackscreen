@@ -32,9 +32,13 @@ jobs:
           TAG=$(gh api 'repos/chuan2033/MiBackscreen/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].tag_name' 2>/dev/null || true)
           gh api 'repos/chuan2033/MiBackscreen/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].body // ""' > upstream-notes.md 2>/dev/null || : > upstream-notes.md
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # 版本号只留数字三段（1.3.0），再接递增编号 → 1.3.0.<n>：模块自己按 "." 分段转整数比较，
+          # "1.3.0-4" 的第三段会被当成 0，永远和 "1.3.0.<n>" 前几段相等。
+          BASE=$(printf '%s' "${TAG#v}" | cut -d- -f1)
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
           if [ -z "$TAG" ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
-          elif gh release list --repo "$GITHUB_REPOSITORY" --limit 50 | awk '{print $1}' | grep -q "^v\?${TAG#v}\." ; then
+          elif gh release list --repo "$GITHUB_REPOSITORY" --limit 50 | awk '{print $1}' | grep -q "^v\?${BASE}\." ; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
           else
             echo "skip=0" >> "$GITHUB_OUTPUT"
@@ -88,13 +92,14 @@ jobs:
           RELEASE_KEY_ALIAS: androiddebugkey
           RELEASE_KEY_PASSWORD: android
           UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+          BASE: ${{ steps.upstream.outputs.base }}
           # epoch 分钟：构建/发布共用一条单调版本线（run_number 只在单个 workflow 内单调）
         run: |
           # 版本号和 release tag 保持一致：`1.3.0-<run>`
           SUFFIX=$(($(date +%s) / 60))
           # 用点号接编号（1.3.0.123）：模块自己的版本比较是按 "." 分段逐段转整数，
           # "1.3.0-123" 的第三段会被当成 0，永远等于 "1.3.0-4"，所以不会提示更新。
-          VER="${UPSTREAM_TAG#v}.$SUFFIX"
+          VER="${BASE}.$SUFFIX"
           echo "VER=$VER" >> "$GITHUB_ENV"
           chmod +x gradlew
           MB_VERSION_NAME="$VER" MB_VERSION_CODE="$((17 + SUFFIX))" \
