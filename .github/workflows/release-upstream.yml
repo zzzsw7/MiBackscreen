@@ -28,10 +28,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=$(curl -sS https://api.github.com/repos/chuan2033/MiBackscreen/releases/latest \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('tag_name',''))")
-          curl -sS https://api.github.com/repos/chuan2033/MiBackscreen/releases/latest \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('body') or '').replace('\r',''))" > upstream-notes.md
+          # 用带 token 的 gh api：匿名 curl 在 runner 上会被限流。
+          TAG=$(gh api 'repos/chuan2033/MiBackscreen/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].tag_name' 2>/dev/null || true)
+          gh api 'repos/chuan2033/MiBackscreen/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].body // ""' > upstream-notes.md 2>/dev/null || : > upstream-notes.md
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if [ -z "$TAG" ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
@@ -41,6 +40,31 @@ jobs:
             echo "skip=0" >> "$GITHUB_OUTPUT"
           fi
           echo "upstream=$TAG"
+
+      - name: Fetch upstream KSU module zip
+        if: steps.upstream.outputs.skip == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          # 上游的背屏附加资源模块（ksu-module，MiBackscreen_v*.zip）是拿 ROM 解包在本地打的，
+          # CI 里没法重建，所以直接把它随上游 release 一起带过来。
+          mkdir -p upstream-assets
+          gh release download "$TAG" --repo chuan2033/MiBackscreen --pattern '*.zip' -D upstream-assets || true
+          ls -l upstream-assets || true
+
+      - name: Merge upstream release
+        if: steps.upstream.outputs.skip == '0'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/chuan2033/MiBackscreen.git || true
+          # 只合并上游发布出来的那个 tag（不是 main）：这样界面跟着上游的"发布版"走，
+          # 不会被未发布的 main 带走；冲突则失败、不构建不发版。
+          git fetch upstream --tags
+          git merge --no-edit "$TAG"
 
       - uses: actions/setup-java@v4
         if: steps.upstream.outputs.skip == '0'
@@ -61,19 +85,22 @@ jobs:
           RELEASE_STORE_PASSWORD: android
           RELEASE_KEY_ALIAS: androiddebugkey
           RELEASE_KEY_PASSWORD: android
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
+          # 版本号和 release tag 保持一致：`1.3.0-<run>`
+          VER="${UPSTREAM_TAG#v}-$RUN_NUMBER"
+          echo "VER=$VER" >> "$GITHUB_ENV"
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --console=plain
+          MB_VERSION_NAME="$VER" MB_VERSION_CODE="$((17 + RUN_NUMBER))" \
+            ./gradlew :app:assembleRelease --no-daemon --console=plain
 
       - name: Prepare asset
         if: steps.upstream.outputs.skip == '0'
-        env:
-          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
         run: |
-          OUT="${UPSTREAM_TAG#v}-${{ github.run_number }}"
-          echo "TAG=v$OUT" >> "$GITHUB_ENV"
+          echo "TAG=v$VER" >> "$GITHUB_ENV"
           mkdir -p out
-          find app/build/outputs/apk/release -name '*.apk' -exec cp {} "out/MiBackscreen-$OUT.apk" \;
+          find app/build/outputs/apk/release -name '*.apk' -exec cp {} "out/MiBackscreen-$VER.apk" \;
           ls -l out
 
       - name: Publish release
@@ -81,8 +108,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ASSETS="out/MiBackscreen-${TAG#v}.apk"
+          for z in upstream-assets/*.zip; do [ -f "$z" ] && ASSETS="$ASSETS $z"; done
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
             --notes-file upstream-notes.md \
-            "out/MiBackscreen-${TAG#v}.apk"
+            $ASSETS
