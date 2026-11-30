@@ -42,6 +42,19 @@ jobs:
           fi
           echo "upstream=$TAG"
 
+      - name: Merge upstream release
+        if: steps.upstream.outputs.skip == '0'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/chuan2033/MiBackscreen.git || true
+          # 只合并上游发布出来的那个 tag（不是 main）：这样界面跟着上游的"发布版"走，
+          # 不会被未发布的 main 带走；冲突则失败、不构建不发版。
+          git fetch upstream --tags
+          git merge --no-edit "$TAG"
+
       - uses: actions/setup-java@v4
         if: steps.upstream.outputs.skip == '0'
         with:
