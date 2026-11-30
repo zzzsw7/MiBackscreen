@@ -63,8 +63,10 @@ jobs:
           git remote add upstream https://github.com/chuan2033/MiBackscreen.git || true
           # 只合并上游发布出来的那个 tag（不是 main）：这样界面跟着上游的"发布版"走，
           # 不会被未发布的 main 带走；冲突则失败、不构建不发版。
-          git fetch upstream --tags
-          git merge --no-edit "$TAG"
+          # 不能 "git fetch --tags"：本仓库自己发布的 $TAG 同名 tag 会让 fetch 报 would clobber
+          # 而失败。把上游的 tag 取到单独命名空间再合并，互不影响。
+          git fetch upstream "refs/tags/$TAG:refs/upstream-tags/$TAG" --force
+          git merge --no-edit "refs/upstream-tags/$TAG"
 
       - uses: actions/setup-java@v4
         if: steps.upstream.outputs.skip == '0'
