@@ -61,19 +61,22 @@ jobs:
           RELEASE_STORE_PASSWORD: android
           RELEASE_KEY_ALIAS: androiddebugkey
           RELEASE_KEY_PASSWORD: android
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
+          # 版本号和 release tag 保持一致：`1.3.0-<run>`
+          VER="${UPSTREAM_TAG#v}-$RUN_NUMBER"
+          echo "VER=$VER" >> "$GITHUB_ENV"
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --console=plain
+          MB_VERSION_NAME="$VER" MB_VERSION_CODE="$((17 + RUN_NUMBER))" \
+            ./gradlew :app:assembleRelease --no-daemon --console=plain
 
       - name: Prepare asset
         if: steps.upstream.outputs.skip == '0'
-        env:
-          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
         run: |
-          OUT="${UPSTREAM_TAG#v}-${{ github.run_number }}"
-          echo "TAG=v$OUT" >> "$GITHUB_ENV"
+          echo "TAG=v$VER" >> "$GITHUB_ENV"
           mkdir -p out
-          find app/build/outputs/apk/release -name '*.apk' -exec cp {} "out/MiBackscreen-$OUT.apk" \;
+          find app/build/outputs/apk/release -name '*.apk' -exec cp {} "out/MiBackscreen-$VER.apk" \;
           ls -l out
 
       - name: Publish release
