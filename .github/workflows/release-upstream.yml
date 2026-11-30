@@ -57,7 +57,7 @@ jobs:
       - name: Build release
         if: steps.upstream.outputs.skip == '0'
         env:
-          RELEASE_STORE_FILE: ci/debug.keystore
+          RELEASE_STORE_FILE: ${{ github.workspace }}/ci/debug.keystore
           RELEASE_STORE_PASSWORD: android
           RELEASE_KEY_ALIAS: androiddebugkey
           RELEASE_KEY_PASSWORD: android
