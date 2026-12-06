@@ -91,6 +91,16 @@ public final class RearAppWidgetHooks {
         }
     }
 
+    /**
+     * 用户选中的背屏小部件。上游 v1.3.2 重构时把这个辅助方法删掉了，但 install() 里的
+     * "没选小部件就不装 hook" 那段还在调用它（上游自己的 debug 构建也是因为这个失败的），
+     * 这里补回来：只读偏好，不需要 Context。
+     */
+    @NonNull
+    private List<String> currentSelection() {
+        return RearWidgetList.parse(PrefsBridge.readRearAppWidgetsForHook(module));
+    }
+
     // ---- 页面列表 ----
 
     private void installPanelHook(@NonNull ClassLoader classLoader) throws ClassNotFoundException {
