@@ -41,10 +41,12 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ExpandLess
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
+import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -79,6 +81,24 @@ internal fun CardBlock(
     ) {
         content()
     }
+}
+
+/**
+ * 卡片上方的分组标题，页面里一律用它，不直接调用 Miuix `SmallTitle`。
+ *
+ * 列表左右 12dp 留白放在 `contentPadding` 里，标题已随列表右移 12dp，`SmallTitle` 默认的 28dp
+ * 内边距会再叠加一次。这里取卡片内行文字的左边距，标题文字离屏幕 28dp，与 Miuix 标准位置和卡片内文字对齐。
+ */
+@Composable
+internal fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    SmallTitle(
+        text = text,
+        modifier = modifier,
+        insideMargin = PaddingValues(horizontal = HomeUiTokens.ListHorizontalPadding, vertical = 8.dp),
+    )
 }
 
 /** 卡片里受开关控制的选项：出现时向下展开并淡入，消失时收起并淡出。 */
@@ -169,7 +189,9 @@ internal fun ColumnScope.CollapsibleFunctionGroup(
                 animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
             ) { isExpanded ->
                 Icon(
-                    imageVector = if (isExpanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
+                    painter = rememberSymbolPainter(
+                        if (isExpanded) MiuixIcons.Symbol.ExpandLess else MiuixIcons.Symbol.ExpandMore1
+                    ),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions

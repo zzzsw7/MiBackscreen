@@ -4,12 +4,10 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -31,6 +29,7 @@ import hook.HyperBackscreen.bridge.PrefsBridge
 import hook.HyperBackscreen.common.Constants
 import hook.HyperBackscreen.common.RearWidgetList
 import hook.HyperBackscreen.ui.components.CardBlock
+import hook.HyperBackscreen.ui.components.SectionTitle
 import hook.HyperBackscreen.ui.components.DetailPageScaffold
 import hook.HyperBackscreen.ui.components.TopBarSearchField
 import kotlinx.coroutines.Dispatchers
@@ -39,12 +38,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -82,11 +81,6 @@ internal object RearWidgetSelection {
         val encoded = RearWidgetList.encode(next)
         state.value = RearWidgetList.parse(encoded)
         PrefsBridge.writeRearAppWidgetsFromUi(context, encoded)
-        context.sendBroadcast(
-            Intent(Constants.ACTION_SYNC_REAR_WIDGETS)
-                .setPackage(Constants.TARGET_PACKAGE)
-                .putExtra(Constants.EXTRA_PREFERENCE_VALUE, encoded)
-        )
     }
 }
 
@@ -143,8 +137,7 @@ private fun scaledBitmap(drawable: Drawable): ImageBitmap? = runCatching {
 }.getOrNull()
 
 /**
- * 需要先弹配置页的小部件放不上背屏：背屏中心每次创建页面都会新分配一个小部件 id，配置结果留不住。
- * 声明了「配置可选」的照常允许。
+ * 选择页提供能够直接绑定并显示的部件，包括声明了「配置可选」的部件。
  */
 private fun canPlaceOnRear(info: AppWidgetProviderInfo): Boolean =
     info.configure == null || info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
@@ -182,10 +175,7 @@ internal fun RearWidgetSettings(onAddClick: () -> Unit) {
                 .associateBy { it.component.flattenToString() }
         }
     }
-    SmallTitle(
-        text = stringResource(R.string.rear_widgets_title),
-        insideMargin = PaddingValues(16.dp, 8.dp)
-    )
+    SectionTitle(text = stringResource(R.string.rear_widgets_title))
     CardBlock(pressFeedbackType = PressFeedbackType.None) {
         if (current.isEmpty()) {
             BasicComponent(summary = stringResource(R.string.rear_widgets_empty))
@@ -210,7 +200,7 @@ internal fun RearWidgetSettings(onAddClick: () -> Unit) {
                             backdrop = buttonBackdrop,
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Glass.Delete,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete, defaultSize = 28.dp),
                                 contentDescription = stringResource(R.string.rear_widgets_remove),
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                             )
@@ -274,7 +264,7 @@ internal fun RearWidgetPickerPage(onBack: () -> Unit) {
         }
         loaded.forEach { (app, options) ->
             item(key = "app_$app") {
-                SmallTitle(text = app, insideMargin = PaddingValues(16.dp, 8.dp))
+                SectionTitle(text = app)
                 CardBlock(pressFeedbackType = PressFeedbackType.None) {
                     options.forEach { option ->
                         val flat = option.component.flattenToString()

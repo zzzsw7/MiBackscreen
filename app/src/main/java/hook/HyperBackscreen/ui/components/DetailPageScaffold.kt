@@ -42,7 +42,8 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -51,7 +52,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * 所有二级页共用的骨架：毛玻璃大标题顶栏 + 返回键 + 可回弹列表 + 首尾留白。
  *
  * 首尾留白在这里统一处理（顶部 12dp、底部 24dp 再加导航栏高度），页面只管往列表里放内容，
- * 不会再出现某页忘了给手势条留空的情况。首个元素自带上边距（例如 SmallTitle）的页面，
+ * 不会再出现某页忘了给手势条留空的情况。首个元素自带上边距（例如 SectionTitle）的页面，
  * 把 [topSpacing] 设成 0，避免叠出双倍空白。
  */
 @Composable
@@ -99,7 +100,7 @@ internal fun DetailPageScaffold(
                 navigationIcon = {
                     TopBarIconButton(onClick = onBack) {
                         Icon(
-                            imageVector = MiuixIcons.Glass.Back,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp),
                             contentDescription = stringResource(R.string.common_back),
                             tint = MiuixTheme.colorScheme.onBackground
                         )

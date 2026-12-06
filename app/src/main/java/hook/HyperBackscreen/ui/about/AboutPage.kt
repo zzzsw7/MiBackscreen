@@ -6,7 +6,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,20 +23,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import hook.HyperBackscreen.BuildConfig
 import hook.HyperBackscreen.R
-import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
-import top.yukonga.miuix.kmp.icon.extended.Contacts
+import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
+import top.yukonga.miuix.kmp.icon.symbol.Contacts
 import hook.HyperBackscreen.ui.components.LocalUiFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import android.widget.Toast
 import hook.HyperBackscreen.ui.components.AboutArrowPreference
 import hook.HyperBackscreen.ui.components.CardBlock
+import hook.HyperBackscreen.ui.components.SectionTitle
 import hook.HyperBackscreen.ui.theme.HomeUiTokens
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Update
+import top.yukonga.miuix.kmp.icon.symbol.Update
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -61,7 +61,7 @@ internal fun AboutPage(
     }
 
     // 成员的昵称、简介、头像读各自的 GitHub 主页；读不到时用代码里的名字和角色。点一下打开 GitHub 主页。
-    SmallTitle(text = stringResource(R.string.about_developer_title), insideMargin = PaddingValues(16.dp, 8.dp))
+    SectionTitle(text = stringResource(R.string.about_developer_title))
     CardBlock(pressFeedbackType = PressFeedbackType.None) {
         TEAM.forEach { member ->
             val profile = rememberGitHubProfile(member.github)
@@ -70,27 +70,27 @@ internal fun AboutPage(
                 summary = profile?.bio ?: member.role,
                 url = member.profileUrl,
                 startAction = {
-                    AboutAvatar(url = member.avatarUrl, fallback = MiuixIcons.Contacts)
+                    AboutAvatar(url = member.avatarUrl, fallback = MiuixIcons.Symbol.Contacts)
                 },
             )
         }
     }
 
     // 交流群：点一下打开 QQ 群名片，加群走 QQ 自己的确认页。
-    SmallTitle(text = stringResource(R.string.about_group_title), insideMargin = PaddingValues(16.dp, 8.dp))
+    SectionTitle(text = stringResource(R.string.about_group_title))
     CardBlock(pressFeedbackType = PressFeedbackType.None) {
         AboutArrowPreference(
             title = stringResource(R.string.about_group_name),
             summary = GROUP_QQ,
             startAction = {
-                AboutAvatar(url = GROUP_AVATAR_URL, fallback = MiuixIcons.ContactsCircle)
+                AboutAvatar(url = GROUP_AVATAR_URL, fallback = MiuixIcons.Symbol.ContactsCircle)
             },
             onClick = { openQq(GROUP_CARD_URI, GROUP_QQ) }
         )
     }
 
     // 项目地址和应用更新都是「这个模块本身」的信息，放进同一张卡，不再单独占一块。
-    SmallTitle(text = stringResource(R.string.about_module_title), insideMargin = PaddingValues(16.dp, 8.dp))
+    SectionTitle(text = stringResource(R.string.about_module_title))
     CardBlock(pressFeedbackType = PressFeedbackType.None) {
         AboutArrowPreference(
             title = "MiBackscreen",
@@ -113,7 +113,7 @@ internal fun AboutPage(
             summary = null,
             startAction = {
                 Icon(
-                    imageVector = MiuixIcons.Update,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Update),
                     contentDescription = null,
                     modifier = Modifier.size(24.dp),
                     tint = MiuixTheme.colorScheme.onSurface
@@ -123,7 +123,7 @@ internal fun AboutPage(
         )
     }
 
-    SmallTitle(text = stringResource(R.string.about_credits_title), insideMargin = PaddingValues(16.dp, 8.dp))
+    SectionTitle(text = stringResource(R.string.about_credits_title))
     CardBlock(pressFeedbackType = PressFeedbackType.None) {
         AboutArrowPreference(
             title = stringResource(R.string.about_miuix_summary),
