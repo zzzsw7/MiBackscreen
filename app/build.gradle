@@ -97,8 +97,15 @@ android {
         ndk {
             abiFilters "arm64-v8a"
         }
-        buildConfigField "String", "AEGIS_BASE_URL", buildConfigString(aegisBaseUrl)
-        buildConfigField "String", "AEGIS_APP_KEY", buildConfigString(aegisAppKey)
+        // 本 fork 不接上游的 Aegis 发布中心（那需要作者服务端的 baseUrl + appKey）。
+        // 这里**始终写空**，让 AegisEndpoint.isConfigured 为 false，
+        // UpdateChecker 就会改查本仓库的 GitHub releases（见 fetchFromForkReleases）。
+        // ⚠️ 不要改成 aegisBaseUrl/aegisAppKey：CI 为了过审复制了 example 文件，
+        //    那两个值是非空的占位符，isConfigured 会变成 true，更新检查就去问
+        //    一个不存在的 example.com（2026-12-11 实测：dex 里我们的兜底代码被当成
+        //    死分支裁掉，只剩 aegis.example.com）。
+        buildConfigField "String", "AEGIS_BASE_URL", buildConfigString("")
+        buildConfigField "String", "AEGIS_APP_KEY", buildConfigString("")
     }
 
     buildTypes {
