@@ -14,21 +14,20 @@ import androidx.annotation.Nullable;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import hook.HyperBackscreen.common.Constants;
+import hook.HyperBackscreen.hook.target.LauncherEntryFields;
 import hook.HyperBackscreen.panel.SwipePanelHost;
 /**
- * 背屏上滑面板里的 MiBackscreen 官方应用卡。
+ * 背屏上滑面板里的 Farside 官方应用卡。
  *
- * 面板条目是 {@code e2.a}：{@code a}=名称、{@code c}=多语言名称表、{@code e}=图标路径、
- * {@code g}/{@code h}=明暗预览图、{@code l}=bindApp、{@code k}=appCardType、{@code m}=Intent，
- * 由 {@code e2.k} 单例持有。模块把固定 {@code resId} 写入 {@code appInfo.json}，点击时由
- * {@code e2.l.onClick} Hook 接回现有快捷面板。
+ * 面板条目是背屏中心的 LauncherAppInfo，由应用卡列表管理器单例持有（两者都按特征定位，
+ * 字段见 {@link LauncherEntryFields}）。模块把固定 {@code resId} 写入 {@code appInfo.json}，
+ * 点击时由卡片点击处理的 Hook 接回现有快捷面板。
  */
 public final class PanelAppCard {
     private PanelAppCard() {
@@ -36,20 +35,16 @@ public final class PanelAppCard {
 
     /** 该条目是不是模块自己的（优先按固定 resId，兼容 bindApp）。 */
     public static boolean isModuleEntry(@NonNull ClassLoader classLoader, @Nullable Object entry) {
+        if (entry == null) return false;
         try {
-            return isModuleEntry(entry, loadClass(classLoader, Constants.SUBSCREEN_LAUNCHER_ENTRY_CLASS));
+            LauncherEntryFields fields = LauncherEntryFields.forHost(classLoader);
+            if (fields == null || !fields.getResId().getDeclaringClass().isInstance(entry)) return false;
+            if (Constants.MODULE_PANEL_CARD_RES_ID.equals(fields.getResId().get(entry))) return true;
+            return Constants.MODULE_PACKAGE.equals(fields.getBindApp().get(entry));
         } catch (Throwable e) {
             Log.w(Constants.LOG_TAG, "Module panel entry check failed", e);
             return false;
         }
-    }
-
-    private static boolean isModuleEntry(@Nullable Object element, @NonNull Class<?> entryClass) {
-        if (!entryClass.isInstance(element)) return false;
-        Object resId = readField(element, Constants.SUBSCREEN_LAUNCHER_ENTRY_RES_ID_FIELD);
-        if (Constants.MODULE_PANEL_CARD_RES_ID.equals(resId)) return true;
-        return Constants.MODULE_PACKAGE.equals(readField(element,
-                Constants.SUBSCREEN_LAUNCHER_ENTRY_BIND_APP_FIELD));
     }
 
     public static boolean isModuleCardInfo(@NonNull org.json.JSONObject item) {
@@ -63,21 +58,33 @@ public final class PanelAppCard {
     /** 上一次导出资源包时的描述内容；不变就不重写 zip。 */
     @Nullable
     private static volatile String lastPackageContent;
+    /** 本进程是否已按模块当前的 panel_icon 核对过导出的图标文件。 */
+    private static volatile boolean iconSynced;
 
     /**
      * 确保官方应用卡资源齐全。这条路径挂在宿主高频调用上，所以只在内容真的变了时才写盘：
-     * 图标只导一次；预览图按签名判断；描述 / 元数据 / 资源包按内容比较。
+     * 图标每个进程核对一次，与模块当前资源画出的内容不同才重写；预览图按签名判断；
+     * 描述 / 元数据 / 资源包按内容比较。
      */
     public static boolean ensureOfficialResources() {
         Context context = hostContext();
         if (context == null) return false;
         String description = buildDescriptionXml(context);
         String meta = buildMetaJson(context);
-        return exportOfficialImage(context, Constants.MODULE_PANEL_CARD_ICON, false, () -> renderSquare(context))
+        return ensureIcon(context)
                 && ensurePreviews(context, false)
                 && exportTextFile(Constants.MODULE_PANEL_CARD_DESCRIPTION, description, true)
                 && exportTextFile(Constants.MODULE_PANEL_CARD_META, meta, true)
                 && exportRearScreenPackage(context, description, meta);
+    }
+
+    /** 模块更新图标后，已导出的旧 app_icon.png 在宿主进程下次启动时按新资源重写。 */
+    private static synchronized boolean ensureIcon(@NonNull Context context) {
+        if (iconSynced && new File(Constants.MODULE_PANEL_CARD_ICON).isFile()) return true;
+        boolean ok = exportOfficialImage(context, Constants.MODULE_PANEL_CARD_ICON,
+                true, () -> renderSquare(context));
+        if (ok) iconSynced = true;
+        return ok;
     }
 
     private static synchronized boolean ensurePreviews(@NonNull Context context, boolean force) {
@@ -237,17 +244,29 @@ public final class PanelAppCard {
         grantDirectoryAccess(parent);
         Bitmap bitmap = render.get();
         if (bitmap == null) return false;
+        byte[] bytes;
+        try {
+            java.io.ByteArrayOutputStream encoded = new java.io.ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, encoded)) return false;
+            bytes = encoded.toByteArray();
+        } catch (Throwable e) {
+            Log.w(Constants.LOG_TAG, "Official panel card image encode failed: " + path, e);
+            return false;
+        } finally {
+            bitmap.recycle();
+        }
+        // 内容没变就不重写，文件时间戳保持不变，智能助理也就不会无谓地清图片缓存。
+        if (target.isFile() && target.length() == bytes.length && sameContent(target, bytes)) {
+            grantReadable(target);
+            return true;
+        }
         File tmp = tempFor(target);
         boolean replaced = false;
         try (FileOutputStream out = new FileOutputStream(tmp, false)) {
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return false;
+            out.write(bytes);
             out.getFD().sync();
             grantReadable(tmp);
-            if (!tmp.renameTo(target)) {
-                //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
-                return false;
-            }
+            if (!tmp.renameTo(target)) return false;
             grantReadable(target);
             replaced = true;
             return true;
@@ -255,8 +274,7 @@ public final class PanelAppCard {
             Log.w(Constants.LOG_TAG, "Official panel card image export failed: " + path, e);
             return false;
         } finally {
-            bitmap.recycle();
-            // 压缩失败 / 异常时清掉临时文件，不在资源目录里留垃圾。
+            // 写入失败 / 异常时清掉临时文件，不在资源目录里留垃圾。
             if (!replaced) {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
@@ -291,8 +309,8 @@ public final class PanelAppCard {
                 + "<osVersion>3</osVersion>\n"
                 + "<version><![CDATA[1]]></version>\n"
                 + "<uiVersion>15</uiVersion>\n"
-                + "<author><![CDATA[MiBackscreen]]></author>\n"
-                + "<designer><![CDATA[MiBackscreen]]></designer>\n"
+                + "<author><![CDATA[Farside]]></author>\n"
+                + "<designer><![CDATA[Farside]]></designer>\n"
                 + "<title><![CDATA[" + cdata(title) + "]]></title>\n"
                 + "<description><![CDATA[" + cdata(description) + "]]></description>\n"
                 + "<appName><![CDATA[" + cdata(title) + "]]></appName>\n"
@@ -307,8 +325,8 @@ public final class PanelAppCard {
                 + "<rearScreenVersion>0</rearScreenVersion>\n"
                 + "<thmAppVersion>0</thmAppVersion>\n"
                 + "<deviceRelatedRearScreen>popsicle:rearscreen</deviceRelatedRearScreen>\n"
-                + "<authors><author locale=\"zh_CN\"><![CDATA[MiBackscreen]]></author></authors>\n"
-                + "<designers><designer locale=\"zh_CN\"><![CDATA[MiBackscreen]]></designer></designers>\n"
+                + "<authors><author locale=\"zh_CN\"><![CDATA[Farside]]></author></authors>\n"
+                + "<designers><designer locale=\"zh_CN\"><![CDATA[Farside]]></designer></designers>\n"
                 + "<titles><title locale=\"zh_CN\"><![CDATA[" + cdata(title) + "]]></title></titles>\n"
                 + "<descriptions><description locale=\"zh_CN\"><![CDATA[" + cdata(description)
                 + "]]></description></descriptions>\n"
@@ -333,8 +351,8 @@ public final class PanelAppCard {
                     .put("fallback", description)
                     .put("zh_CN", description);
             org.json.JSONObject authorMap = new org.json.JSONObject()
-                    .put("fallback", "MiBackscreen")
-                    .put("zh_CN", "MiBackscreen");
+                    .put("fallback", "Farside")
+                    .put("zh_CN", "Farside");
             org.json.JSONObject meta = new org.json.JSONObject()
                     .put("authorMap", authorMap)
                     .put("autoTheme", false)
@@ -465,17 +483,5 @@ public final class PanelAppCard {
         return classLoader != null
                 ? Class.forName(name, false, classLoader)
                 : Class.forName(name);
-    }
-
-    @Nullable
-    private static Object readField(@Nullable Object target, @NonNull String name) {
-        if (target == null) return null;
-        try {
-            Field field = target.getClass().getDeclaredField(name);
-            field.setAccessible(true);
-            return field.get(target);
-        } catch (Throwable e) {
-            return null;
-        }
     }
 }

@@ -66,6 +66,9 @@ import hook.HyperBackscreen.bridge.PrefsBridge
 import hook.HyperBackscreen.bridge.ModulePreferencesSnapshot
 import hook.HyperBackscreen.common.Constants
 import hook.HyperBackscreen.common.PackageListCodec
+import hook.HyperBackscreen.ui.aegis.AegisNotice
+import hook.HyperBackscreen.ui.aegis.NoticeCenter
+import hook.HyperBackscreen.ui.aegis.NoticeLaunchDialog
 import hook.HyperBackscreen.ui.updater.UpdateCheckResult
 import hook.HyperBackscreen.ui.updater.UpdateChecker
 import hook.HyperBackscreen.ui.updater.UpdateDialog
@@ -212,7 +215,6 @@ internal fun RearScreenApp() {
         mutableStateOf(PrefsBridge.readCheckUpdates(context))
     }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
-    var downloadFailed by remember { mutableStateOf(false) }
     var disableRearScreenCover by remember { mutableStateOf(initialPrefs.disableRearScreenCover) }
     // 主题相关设置（颜色模式、Monet 强调色、页面缩放等）集中在 ThemeState，主题页直接读写它。
     val themeState = remember { ThemeState(context) }
@@ -253,6 +255,10 @@ internal fun RearScreenApp() {
     var showRearDisplayWarning by rememberSaveable { mutableStateOf(false) }
     var rearDisplayWarningChecked by rememberSaveable { mutableStateOf(false) }
     var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
+    // 启动时的更新检查已有结果：公告弹窗要等它，更新弹窗与公告一次只出一个。
+    var startupUpdateSettled by remember { mutableStateOf(false) }
+    var launchNotices by remember { mutableStateOf<List<AegisNotice>>(emptyList()) }
+    var mutedNoticeIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     // 恢复配置会覆盖当前设置：用户先在文件选择器里选备份，读出概要让用户确认，确认后才真正写入。
     var pendingRestore by remember { mutableStateOf<PreferencesBackup.BackupInfo?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
@@ -283,12 +289,22 @@ internal fun RearScreenApp() {
     // 启动时自动检查更新（开关已关则跳过；检查本身有 10 分钟节流）。每个会话只提示一次，
     // 否则关掉弹窗后一重建 Activity，节流期内返回的缓存结果又会把弹窗弹出来。
     LaunchedEffect(Unit) {
+        // 上次从更新弹窗下载的版本现在已装上：补报一次「已安装」，发布中心的更新漏斗才完整。
+        UpdateChecker.reportInstalledIfUpdated(context)
         if (checkUpdates && !startupUpdateChecked) {
-            val result = UpdateChecker.check()
+            val result = UpdateChecker.check(context)
             if (result is UpdateCheckResult.Available) pendingUpdate = result.info
             // 失败不算「已检查」：下次重建时还可以再试一次。
             if (result != UpdateCheckResult.Failed) startupUpdateChecked = true
         }
+        startupUpdateSettled = true
+    }
+
+    // 启动公告：一个进程只拉一次（NoticeCenter 内部保证），Activity 重建后拿回同一份未处理的公告。
+    LaunchedEffect(Unit) {
+        val notices = NoticeCenter.launchNotices(context)
+        mutedNoticeIds = NoticeCenter.mutedIds(context)
+        launchNotices = notices
     }
 
     // 拖动取色盘时每帧都会回调：界面状态立即更新，偏好写入按槽位防抖，松手停下后才落盘。
@@ -423,6 +439,9 @@ internal fun RearScreenApp() {
         if (after.rearLyricInAod != before.rearLyricInAod) {
             sendRearLyricSync(context, Constants.KEY_REAR_LYRIC_IN_AOD, after.rearLyricInAod)
         }
+        if (after.rearMusicCard != before.rearMusicCard) {
+            sendRearLyricSync(context, Constants.KEY_REAR_MUSIC_CARD, after.rearMusicCard)
+        }
         val scopes = linkedSetOf<String>()
         if (after.enable18ProFeatures != before.enable18ProFeatures) {
             scopes += listOf(
@@ -505,10 +524,7 @@ internal fun RearScreenApp() {
       // 根 Scaffold：所有覆盖层弹窗 / 玻璃下拉都挂到这里的全屏宿主上（在下面的采样层之外，不会采样成环）。
       // 透明底、不吃 inset，对页面布局没有影响。根 backdrop 记录整个导航内容，玻璃弹窗和下拉从这里取模糊。
       val rootSurface = MiuixTheme.colorScheme.surface
-      val rootBackdrop = rememberLayerBackdrop {
-          drawRect(rootSurface)
-          drawContent()
-      }
+      val rootBackdrop = rememberLayerBackdrop(backgroundColor = rootSurface)
       Scaffold(
           containerColor = androidx.compose.ui.graphics.Color.Transparent,
           contentWindowInsets = WindowInsets(0, 0, 0, 0)
@@ -884,20 +900,42 @@ internal fun RearScreenApp() {
                             }
                         }
                     }
+                    RearMediaSwitch.REAR_MUSIC_CARD -> if (!savingRearLyric) {
+                        savingRearLyric = true
+                        rearMedia = rearMedia.copy(rearMusicCard = newValue)
+                        scope.launch {
+                            try {
+                                val saved = withContext(Dispatchers.IO) {
+                                    PrefsBridge.writeRearMusicCardFromUi(context, newValue)
+                                }
+                                if (saved) sendRearLyricSync(context, Constants.KEY_REAR_MUSIC_CARD, newValue)
+                                else feedback.show(savedPending)
+                            } finally {
+                                savingRearLyric = false
+                            }
+                        }
+                    }
                 }
             }
         )
         }
         UpdateDialog(
             update = pendingUpdate,
-            downloadFailed = downloadFailed,
-            onDownload = {
-                pendingUpdate?.let {
-                    downloadFailed = !UpdateChecker.openDownload(context, it)
-                    if (!downloadFailed) pendingUpdate = null
-                }
+            onDismiss = { pendingUpdate = null }
+        )
+
+        NoticeLaunchDialog(
+            notices = launchNotices,
+            allowed = startupUpdateSettled && pendingUpdate == null && !showRearDisplayWarning,
+            mutedIds = mutedNoticeIds,
+            onSetMuted = { id, muted ->
+                NoticeCenter.setMuted(context, id, muted)
+                mutedNoticeIds = NoticeCenter.mutedIds(context)
             },
-            onDismiss = { pendingUpdate = null; downloadFailed = false }
+            onDismiss = { markRead ->
+                NoticeCenter.consume(context, launchNotices, markRead)
+                launchNotices = emptyList()
+            }
         )
 
         AppDialog(
@@ -988,6 +1026,7 @@ private fun batteryLayoutOf(
         Constants.KEY_BATTERY_LOW_THRESHOLD to values.batteryLowThreshold,
         Constants.KEY_BATTERY_CHARGE_SWEEP to values.batteryChargeSweep,
         Constants.KEY_BATTERY_PERCENT_SHADOW to values.batteryPercentShadow,
+        Constants.KEY_BATTERY_MUSIC_COLOR to values.batteryMusicColor,
     )::get
 )
 
@@ -1017,6 +1056,7 @@ private fun rearMediaOf(values: ModulePreferencesSnapshot) = RearMediaSwitches(
     videoKeepAudio = values.rearVideoKeepAudio,
     rearLyric = values.enableRearLyric,
     rearLyricInAod = values.rearLyricInAod,
+    rearMusicCard = values.rearMusicCard,
 )
 
 private fun sendAutoWallpaperSync(context: Context, interval: Int) {

@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import hook.HyperBackscreen.app.ModuleApp;
 import hook.HyperBackscreen.common.Constants;
+import hook.HyperBackscreen.common.NativeRearFeatures;
 import hook.HyperBackscreen.common.RearDesktopAppList;
 import hook.HyperBackscreen.common.RearDesktopPolicy;
 import hook.HyperBackscreen.common.RearScreenSchedule;
@@ -70,7 +71,7 @@ public final class PrefsBridge {
      */
     private static final java.util.concurrent.ExecutorService REMOTE_WRITER =
             java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
-                Thread thread = new Thread(task, "MiBackscreen-prefs");
+                Thread thread = new Thread(task, "Farside-prefs");
                 thread.setDaemon(true);
                 return thread;
             });
@@ -132,6 +133,7 @@ public final class PrefsBridge {
     public static final String DEFAULT_BATTERY_LOW_THRESHOLD = "20";
     public static final String DEFAULT_BATTERY_CHARGE_SWEEP = "1";
     public static final String DEFAULT_BATTERY_PERCENT_SHADOW = "1";
+    public static final String DEFAULT_BATTERY_MUSIC_COLOR = "1";
     public static final String DEFAULT_AUTO_WALLPAPER_INTERVAL_MINUTES = "0";
     /** 定时切换的挑图方式，默认顺序循环。 */
     public static final String DEFAULT_AUTO_WALLPAPER_ORDER =
@@ -178,6 +180,12 @@ public final class PrefsBridge {
     public static final boolean DEFAULT_ENABLE_REAR_LYRIC = false;
     /** AOD 时也显示歌词默认关：息屏期间每句歌词都会刷新一次背屏，略费电。 */
     public static final boolean DEFAULT_REAR_LYRIC_IN_AOD = false;
+    /** Farside 音乐卡片默认开：不依赖其它模块，宿主找不到挂载点时自动保留原卡片。 */
+    public static final boolean DEFAULT_REAR_MUSIC_CARD = true;
+    /** 投到背屏的应用也调整背屏密度：默认开，与背屏桌面启动的应用一致。 */
+    public static final boolean DEFAULT_REAR_CAST_DENSITY = true;
+    /** 背屏应用避开摄像头默认关：全屏视频、游戏会变窄。 */
+    public static final boolean DEFAULT_REAR_AVOID_CAMERA = false;
 
     /**
      * 配置备份覆盖的偏好键：只收「会改变行为或观感」的键。
@@ -210,6 +218,9 @@ public final class PrefsBridge {
         BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_REAR_VIDEO_KEEP_AUDIO, DEFAULT_REAR_VIDEO_KEEP_AUDIO);
         BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_ENABLE_REAR_LYRIC, DEFAULT_ENABLE_REAR_LYRIC);
         BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_REAR_LYRIC_IN_AOD, DEFAULT_REAR_LYRIC_IN_AOD);
+        BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_REAR_MUSIC_CARD, DEFAULT_REAR_MUSIC_CARD);
+        BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_REAR_CAST_DENSITY, DEFAULT_REAR_CAST_DENSITY);
+        BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_REAR_AVOID_CAMERA, DEFAULT_REAR_AVOID_CAMERA);
         BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_CHECK_UPDATES, DEFAULT_CHECK_UPDATES);
         BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_FLOATING_NAV_BAR, DEFAULT_FLOATING_NAV_BAR);
         BACKUP_BOOLEAN_DEFAULTS.put(Constants.KEY_LIQUID_GLASS, DEFAULT_LIQUID_GLASS);
@@ -237,6 +248,7 @@ public final class PrefsBridge {
         BACKUP_STRING_DEFAULTS.put(Constants.KEY_BATTERY_LOW_THRESHOLD, DEFAULT_BATTERY_LOW_THRESHOLD);
         BACKUP_STRING_DEFAULTS.put(Constants.KEY_BATTERY_CHARGE_SWEEP, DEFAULT_BATTERY_CHARGE_SWEEP);
         BACKUP_STRING_DEFAULTS.put(Constants.KEY_BATTERY_PERCENT_SHADOW, DEFAULT_BATTERY_PERCENT_SHADOW);
+        BACKUP_STRING_DEFAULTS.put(Constants.KEY_BATTERY_MUSIC_COLOR, DEFAULT_BATTERY_MUSIC_COLOR);
         BACKUP_STRING_DEFAULTS.put(Constants.KEY_AUTO_WALLPAPER_INTERVAL_MINUTES, DEFAULT_AUTO_WALLPAPER_INTERVAL_MINUTES);
         BACKUP_STRING_DEFAULTS.put(Constants.KEY_AUTO_WALLPAPER_ORDER, DEFAULT_AUTO_WALLPAPER_ORDER);
         BACKUP_STRING_DEFAULTS.put(Constants.KEY_REAR_SCREEN_OFF_TIMEOUT, DEFAULT_REAR_SCREEN_OFF_TIMEOUT);
@@ -671,6 +683,8 @@ public final class PrefsBridge {
                 return DEFAULT_BATTERY_CHARGE_SWEEP;
             case Constants.KEY_BATTERY_PERCENT_SHADOW:
                 return DEFAULT_BATTERY_PERCENT_SHADOW;
+            case Constants.KEY_BATTERY_MUSIC_COLOR:
+                return DEFAULT_BATTERY_MUSIC_COLOR;
             case Constants.KEY_BATTERY_PERCENT_OFFSET_Y:
                 return DEFAULT_BATTERY_PERCENT_OFFSET_Y;
             default:
@@ -987,6 +1001,7 @@ public final class PrefsBridge {
             case Constants.KEY_BATTERY_RING_TRACK:
             case Constants.KEY_BATTERY_CHARGE_SWEEP:
             case Constants.KEY_BATTERY_PERCENT_SHADOW:
+            case Constants.KEY_BATTERY_MUSIC_COLOR:
                 return value.equals("0") || value.equals("1") ? value : null;
             case Constants.KEY_BATTERY_RING_STYLE:
                 return value.equals("contour") || value.equals("twin") ? value : null;
@@ -1071,7 +1086,9 @@ public final class PrefsBridge {
         return true;
     }
 
+    /** 系统已原生支持 18 Pro 系列背屏功能时，所有解锁 hook 都交还给系统。 */
     public static boolean shouldEnable18ProFeatures(@NonNull XposedModule module) {
+        if (NativeRearFeatures.isNative()) return false;
         return readForHook(module, Constants.KEY_ENABLE_18_PRO_FEATURES, DEFAULT_ENABLE_18_PRO_FEATURES);
     }
 
@@ -1320,6 +1337,15 @@ public final class PrefsBridge {
         return writeFromUiCommitted(context, Constants.KEY_REAR_LYRIC_IN_AOD, enabled);
     }
 
+    public static boolean readRearMusicCardForUi(@NonNull Context context) {
+        return readForUi(context, Constants.KEY_REAR_MUSIC_CARD, DEFAULT_REAR_MUSIC_CARD);
+    }
+
+    /** 同 {@link #writeEnableRearLyricFromUi}：同步提交，成功后才发同步广播。 */
+    public static boolean writeRearMusicCardFromUi(@NonNull Context context, boolean enabled) {
+        return writeFromUiCommitted(context, Constants.KEY_REAR_MUSIC_CARD, enabled);
+    }
+
     /** 纯 UI 外观项，Hook 端不消费，只存本地。 */
     public static boolean readFloatingNavBar(@NonNull Context context) {
         return local(context).getBoolean(Constants.KEY_FLOATING_NAV_BAR, DEFAULT_FLOATING_NAV_BAR);
@@ -1402,6 +1428,33 @@ public final class PrefsBridge {
                 module, Constants.KEY_REAR_DESKTOP_DENSITY, String.valueOf(RearDesktopPolicy.DEFAULT_DENSITY)));
     }
 
+    public static boolean readRearCastDensityForUi(@NonNull Context context) {
+        return readForUi(context, Constants.KEY_REAR_CAST_DENSITY, DEFAULT_REAR_CAST_DENSITY);
+    }
+
+    /** 同步提交（Binder，调用方放 IO 线程）：提交成功后再请 system_server 重新读取。 */
+    public static boolean writeRearCastDensityFromUi(@NonNull Context context, boolean enabled) {
+        return writeFromUiCommitted(context, Constants.KEY_REAR_CAST_DENSITY, enabled);
+    }
+
+    /** system_server 在投到背屏、拉回主屏与密度刷新时现读。 */
+    public static boolean shouldApplyRearCastDensity(@NonNull XposedModule module) {
+        return readForHook(module, Constants.KEY_REAR_CAST_DENSITY, DEFAULT_REAR_CAST_DENSITY);
+    }
+
+    public static boolean readRearAvoidCameraForUi(@NonNull Context context) {
+        return readForUi(context, Constants.KEY_REAR_AVOID_CAMERA, DEFAULT_REAR_AVOID_CAMERA);
+    }
+
+    public static boolean writeRearAvoidCameraFromUi(@NonNull Context context, boolean enabled) {
+        return writeFromUiCommitted(context, Constants.KEY_REAR_AVOID_CAMERA, enabled);
+    }
+
+    /** system_server 布局背屏应用窗口时现读。 */
+    public static boolean shouldAvoidRearCamera(@NonNull XposedModule module) {
+        return readForHook(module, Constants.KEY_REAR_AVOID_CAMERA, DEFAULT_REAR_AVOID_CAMERA);
+    }
+
     public static boolean readShowFunctionCount(@NonNull Context context) {
         return local(context).getBoolean(Constants.KEY_SHOW_FUNCTION_COUNT, DEFAULT_SHOW_FUNCTION_COUNT);
     }
@@ -1416,6 +1469,67 @@ public final class PrefsBridge {
 
     public static void writeCheckUpdates(@NonNull Context context, boolean enabled) {
         local(context).edit().putBoolean(Constants.KEY_CHECK_UPDATES, enabled).apply();
+    }
+
+    /** Aegis 用的设备标识：第一次读时生成随机 UUID 并保存，之后一直返回同一个值。 */
+    @NonNull
+    public static synchronized String readAegisDeviceId(@NonNull Context context) {
+        SharedPreferences prefs = local(context);
+        String existing = prefs.getString(Constants.KEY_AEGIS_DEVICE_ID, null);
+        if (existing != null && !existing.isEmpty()) return existing;
+        String created = java.util.UUID.randomUUID().toString();
+        prefs.edit().putString(Constants.KEY_AEGIS_DEVICE_ID, created).apply();
+        return created;
+    }
+
+    public static void writeAegisPendingInstall(@NonNull Context context, long versionCode, long releaseId, long assetId) {
+        local(context).edit()
+                .putString(Constants.KEY_AEGIS_PENDING_INSTALL, versionCode + "," + releaseId + "," + assetId)
+                .apply();
+    }
+
+    /** 返回 {versionCode, releaseId, assetId}；没有记录或记录损坏时返回 null。 */
+    @Nullable
+    public static long[] readAegisPendingInstall(@NonNull Context context) {
+        String raw = local(context).getString(Constants.KEY_AEGIS_PENDING_INSTALL, null);
+        if (raw == null || raw.isEmpty()) return null;
+        String[] parts = raw.split(",");
+        if (parts.length != 3) return null;
+        try {
+            return new long[]{Long.parseLong(parts[0]), Long.parseLong(parts[1]), Long.parseLong(parts[2])};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    public static void clearAegisPendingInstall(@NonNull Context context) {
+        local(context).edit().remove(Constants.KEY_AEGIS_PENDING_INSTALL).apply();
+    }
+
+    @NonNull
+    public static String readNoticeReadMarks(@NonNull Context context) {
+        return local(context).getString(Constants.KEY_NOTICE_READ_MARKS, "");
+    }
+
+    public static void writeNoticeReadMarks(@NonNull Context context, @NonNull String json) {
+        local(context).edit().putString(Constants.KEY_NOTICE_READ_MARKS, json).apply();
+    }
+
+    @NonNull
+    public static String readNoticeMutedIds(@NonNull Context context) {
+        return local(context).getString(Constants.KEY_NOTICE_MUTED_IDS, "");
+    }
+
+    public static void writeNoticeMutedIds(@NonNull Context context, @NonNull String ids) {
+        local(context).edit().putString(Constants.KEY_NOTICE_MUTED_IDS, ids).apply();
+    }
+
+    public static long readNoticeLastDialogAt(@NonNull Context context) {
+        return local(context).getLong(Constants.KEY_NOTICE_LAST_DIALOG_AT, 0L);
+    }
+
+    public static void writeNoticeLastDialogAt(@NonNull Context context, long at) {
+        local(context).edit().putLong(Constants.KEY_NOTICE_LAST_DIALOG_AT, at).apply();
     }
 
     public static boolean shouldBlockLongPressEdit(@NonNull XposedModule module) {
@@ -1499,6 +1613,14 @@ public final class PrefsBridge {
         return override instanceof Boolean
                 ? (Boolean) override
                 : readForHook(module, Constants.KEY_REAR_LYRIC_IN_AOD, DEFAULT_REAR_LYRIC_IN_AOD);
+    }
+
+    /** 背屏中心读「Farside 音乐卡片」：同步广播刚送到的值优先。 */
+    public static boolean shouldUseRearMusicCard(@NonNull XposedModule module) {
+        Object override = liveOverride(sRemoteBooleanOverrides, Constants.KEY_REAR_MUSIC_CARD);
+        return override instanceof Boolean
+                ? (Boolean) override
+                : readForHook(module, Constants.KEY_REAR_MUSIC_CARD, DEFAULT_REAR_MUSIC_CARD);
     }
 
     public static boolean shouldShowThemeSettingsShortcut(@NonNull XposedModule module) {
@@ -1899,6 +2021,9 @@ public final class PrefsBridge {
             flushUiBooleanPreference(localPrefs, remotePrefs, Constants.KEY_REAR_VIDEO_KEEP_AUDIO);
             flushUiBooleanPreference(localPrefs, remotePrefs, Constants.KEY_ENABLE_REAR_LYRIC);
             flushUiBooleanPreference(localPrefs, remotePrefs, Constants.KEY_REAR_LYRIC_IN_AOD);
+            flushUiBooleanPreference(localPrefs, remotePrefs, Constants.KEY_REAR_MUSIC_CARD);
+            flushUiBooleanPreference(localPrefs, remotePrefs, Constants.KEY_REAR_CAST_DENSITY);
+            flushUiBooleanPreference(localPrefs, remotePrefs, Constants.KEY_REAR_AVOID_CAMERA);
             flushUiStringPreference(localPrefs, remotePrefs, Constants.KEY_DOUBLE_TAP_WAKE_DISABLED_PACKAGES);
             flushUiStringPreference(localPrefs, remotePrefs, Constants.KEY_DOUBLE_TAP_SLEEP_DISABLED_PACKAGES);
             flushUiStringPreference(localPrefs, remotePrefs, Constants.KEY_MUSIC_WIDGET_WHITELIST_PACKAGES);
@@ -1928,6 +2053,7 @@ public final class PrefsBridge {
             flushUiStringPreference(localPrefs, remotePrefs, Constants.KEY_BATTERY_LOW_THRESHOLD);
             flushUiStringPreference(localPrefs, remotePrefs, Constants.KEY_BATTERY_CHARGE_SWEEP);
             flushUiStringPreference(localPrefs, remotePrefs, Constants.KEY_BATTERY_PERCENT_SHADOW);
+            flushUiStringPreference(localPrefs, remotePrefs, Constants.KEY_BATTERY_MUSIC_COLOR);
             flushUiStringPreference(
                     localPrefs,
                     remotePrefs,
@@ -1989,6 +2115,9 @@ public final class PrefsBridge {
             syncBooleanKey(localPrefs, remotePrefs, Constants.KEY_REAR_VIDEO_KEEP_AUDIO, DEFAULT_REAR_VIDEO_KEEP_AUDIO);
             syncBooleanKey(localPrefs, remotePrefs, Constants.KEY_ENABLE_REAR_LYRIC, DEFAULT_ENABLE_REAR_LYRIC);
             syncBooleanKey(localPrefs, remotePrefs, Constants.KEY_REAR_LYRIC_IN_AOD, DEFAULT_REAR_LYRIC_IN_AOD);
+            syncBooleanKey(localPrefs, remotePrefs, Constants.KEY_REAR_MUSIC_CARD, DEFAULT_REAR_MUSIC_CARD);
+            syncBooleanKey(localPrefs, remotePrefs, Constants.KEY_REAR_CAST_DENSITY, DEFAULT_REAR_CAST_DENSITY);
+            syncBooleanKey(localPrefs, remotePrefs, Constants.KEY_REAR_AVOID_CAMERA, DEFAULT_REAR_AVOID_CAMERA);
             syncStringKey(
                     localPrefs,
                     remotePrefs,
@@ -2102,6 +2231,11 @@ public final class PrefsBridge {
                     remotePrefs,
                     Constants.KEY_BATTERY_PERCENT_SHADOW,
                     DEFAULT_BATTERY_PERCENT_SHADOW);
+            syncStringKey(
+                    localPrefs,
+                    remotePrefs,
+                    Constants.KEY_BATTERY_MUSIC_COLOR,
+                    DEFAULT_BATTERY_MUSIC_COLOR);
             syncStringKey(
                     localPrefs,
                     remotePrefs,

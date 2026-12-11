@@ -59,11 +59,18 @@ public final class RearCastPolicy {
         /** 背屏桌面会话：启动、查询与四个控制动作，只接受背屏中心。 */
         PANEL_LAUNCH, PANEL_QUERY, PANEL_BACK, PANEL_HOME, PANEL_TO_MAIN, PANEL_EXIT,
         /** 密度档位同步后刷新会话密度，只接受模块 App。 */
-        DENSITY_REFRESH;
+        DENSITY_REFRESH,
+        /** 恢复背屏官方密度，只接受模块 App。 */
+        DISPLAY_RESET;
 
         /** 背屏桌面会话相关的操作（交给 RearDesktopHost）。 */
         public boolean isDesktopOp() {
-            return isPanelOp() || this == DENSITY_REFRESH;
+            return isPanelOp() || isModuleOp();
+        }
+
+        /** 只接受模块 App 发起的操作。 */
+        public boolean isModuleOp() {
+            return this == DENSITY_REFRESH || this == DISPLAY_RESET;
         }
 
         public boolean isPanelOp() {
@@ -107,6 +114,8 @@ public final class RearCastPolicy {
                     return PANEL_EXIT;
                 case Constants.REAR_CAST_OP_DENSITY_REFRESH:
                     return DENSITY_REFRESH;
+                case Constants.REAR_CAST_OP_DISPLAY_RESET:
+                    return DISPLAY_RESET;
                 default:
                     return null;
             }
@@ -211,11 +220,11 @@ public final class RearCastPolicy {
 
     /**
      * 操作级来源：常规投放沿用通道规则；面板会话的启动、查询和控制只接受背屏中心；
-     * 密度刷新只接受模块 App。
+     * 密度刷新与恢复官方密度只接受模块 App。
      */
     public static boolean isAllowedSenderFor(@NonNull Op op, @Nullable String packageName) {
         if (op.isPanelOp()) return Constants.TARGET_PACKAGE.equals(packageName);
-        if (op == Op.DENSITY_REFRESH) return Constants.MODULE_PACKAGE.equals(packageName);
+        if (op.isModuleOp()) return Constants.MODULE_PACKAGE.equals(packageName);
         return isAllowedSender(packageName);
     }
 
@@ -365,6 +374,39 @@ public final class RearCastPolicy {
         if (topVisible == null) return Presence.HIDDEN;
         if (topVisible.rootTaskId == rootTaskId) return Presence.VISIBLE;
         return isRearHome(topVisible) ? Presence.HOME_ON_TOP : Presence.HIDDEN;
+    }
+
+    /** 投放核对后要做的事。 */
+    public enum CastStep {
+        /** 投放照旧。 */
+        KEEP,
+        /** 背屏熄屏，背屏首页盖了上来：暂停投放，背屏显示参数先恢复。 */
+        SUSPEND,
+        /** 暂停中的投放回到背屏：重新调整显示参数，把任务移回最前。 */
+        RESUME,
+        /** 投放结束。 */
+        END
+    }
+
+    /**
+     * 按投放任务的位置决定下一步。背屏按超时息屏时系统会把背屏首页移到最前，这时只暂停投放，
+     * 背屏亮起后恢复；背屏亮着时首页盖上来是用户自己回了首页，结束投放。回到主屏或任务结束也结束。
+     */
+    @NonNull
+    public static CastStep castStep(@NonNull Presence presence, boolean rearDisplayOn, boolean suspended) {
+        switch (presence) {
+            case VISIBLE:
+                return suspended ? CastStep.RESUME : CastStep.KEEP;
+            case HIDDEN:
+                return CastStep.KEEP;
+            case HOME_ON_TOP:
+                if (!rearDisplayOn) return suspended ? CastStep.KEEP : CastStep.SUSPEND;
+                return suspended ? CastStep.RESUME : CastStep.END;
+            case ON_MAIN:
+            case GONE:
+            default:
+                return CastStep.END;
+        }
     }
 
     @Nullable

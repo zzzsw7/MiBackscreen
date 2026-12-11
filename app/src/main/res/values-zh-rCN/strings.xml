@@ -61,6 +61,8 @@
     <string name="battery_ring_stroke_title">电量线条粗细</string>
     <string name="battery_ring_track_title">显示底轨</string>
     <string name="battery_charge_sweep_title">充电流光</string>
+    <string name="battery_music_color_title">听歌时跟随封面取色</string>
+    <string name="battery_music_color_summary">播放音乐时电量环改用歌曲封面的颜色，充电和低电量仍用各自的颜色；重新进入背屏桌面后生效</string>
     <string name="battery_percent_shadow_title">数字阴影</string>
     <string name="battery_ring_style_contour">整体轮廓</string>
     <string name="battery_ring_style_twin">上下双环</string>
@@ -77,6 +79,7 @@
     <string name="battery_percent_color_hidden_hint">数字电量当前未显示，在上方「数字电量」里打开后，这里的颜色才会出现在背屏上</string>
     <string name="home_root_permission_required">请授权本应用Root权限，部分功能依赖Root权限</string>
     <string name="home_enable_18_pro_features_title">开启18pro系列背屏新功能</string>
+    <string name="home_enable_18_pro_features_native_summary">当前系统已自带这些功能，无需模块开启</string>
     <string name="config_show_function_count_title">显示功能数量</string>
     <string name="config_show_function_count_summary">在底部功能标签上显示已开启的功能数量</string>
     <string name="config_backup_title">配置备份</string>
@@ -88,7 +91,7 @@
     <string name="config_backup_done_overwrite">已备份 %1$d 项配置，覆盖了 %2$s 的备份</string>
     <string name="config_backup_failed">备份失败：需要 root 权限写入手机存储根目录</string>
     <string name="config_restore_done">已恢复 %1$d 项配置（备份时间 %2$s）</string>
-    <string name="config_restore_failed">恢复失败：所选文件不是 MiBackscreen 的配置备份，或内容无法识别</string>
+    <string name="config_restore_failed">恢复失败：所选文件不是 Farside 的配置备份，或内容无法识别</string>
     <string name="config_restore_picker_failed">无法打开文件选择器</string>
     <plurals name="enabled_function_count">
         <item quantity="other">已开启 %1$d 项功能</item>
@@ -152,7 +155,7 @@
     <string name="config_module_entry_disabled">禁用</string>
     <string name="config_module_entry_theme_settings">妙享背屏</string>
     <string name="config_enable_app_card_title">添加到我的应用卡</string>
-    <string name="config_enable_app_card_summary">恢复 MiBackscreen 背屏快捷面板入口</string>
+    <string name="config_enable_app_card_summary">恢复 Farside 背屏快捷面板入口</string>
     <string name="config_hide_launcher_icon">隐藏桌面图标</string>
     <string name="config_bottom_bar_style_title">底栏样式</string>
     <string name="config_bottom_bar_style_standard">标准底栏</string>
@@ -168,7 +171,7 @@
     <string name="config_check_updates_title">自动检测更新</string>
     <string name="config_check_updates_summary_on">启动时自动检查是否有新版本</string>
     <string name="config_check_updates_summary_off">已关闭自动检查</string>
-    <string name="about_update_title">应用更新</string>
+    <string name="about_update_title">更新</string>
     <string name="about_update_status_latest">已是最新版本</string>
     <string name="about_update_status_available">检测到新版本</string>
     <string name="about_update_status_checking">正在检查更新</string>
@@ -187,6 +190,34 @@
     <string name="update_available_title">检测到新版本</string>
     <string name="update_download">下载</string>
     <string name="update_cancel">取消</string>
+    <string name="update_install">安装</string>
+    <string name="update_version_label">版本 %1$s</string>
+    <string name="update_type_recommended">推荐更新</string>
+    <string name="update_type_force">强制更新</string>
+    <plurals name="update_changelog_count">
+        <item quantity="other">包含 %d 个版本的更新</item>
+    </plurals>
+    <string name="update_notes_empty">此版本未提供更新说明</string>
+    <string name="update_time_just_now">刚刚</string>
+    <plurals name="update_time_minutes">
+        <item quantity="other">%d 分钟前</item>
+    </plurals>
+    <plurals name="update_time_hours">
+        <item quantity="other">%d 小时前</item>
+    </plurals>
+    <plurals name="update_time_days">
+        <item quantity="other">%d 天前</item>
+    </plurals>
+    <string name="update_downloading">正在下载</string>
+    <string name="update_downloading_percent">正在下载 %1$d%%</string>
+    <string name="update_download_progress_size">%1$s / %2$s</string>
+    <string name="update_ready">已下载完成</string>
+    <string name="update_download_failed_network">下载失败，请检查网络后重试</string>
+    <string name="update_download_failed_http">下载失败（HTTP %1$d）</string>
+    <string name="update_download_failed_checksum">安装包校验失败，请重新下载</string>
+    <string name="update_download_failed_no_url">服务器没有提供这台设备可用的安装包</string>
+    <string name="update_install_failed">无法打开系统安装器</string>
+    <string name="update_install_permission">请允许 Farside 安装未知应用，返回后会继续安装</string>
     <string name="config_disable_rear_cover_title">禁用背屏保护提示</string>
     <string name="config_disable_double_tap_wake_title">双击亮屏黑名单</string>
     <string name="app_picker_title">双击亮屏黑名单</string>
@@ -334,7 +365,7 @@
     <!-- 背屏录屏 -->
     <string name="rear_record_title">背屏录屏</string>
     <string name="rear_record_state_recording">录制中</string>
-    <string name="rear_record_idle_summary">视频保存到 Movies/MiBackscreen</string>
+    <string name="rear_record_idle_summary">视频保存到 Movies/Farside</string>
     <string name="rear_record_starting">正在准备…</string>
     <string name="rear_record_recording">%1$s / %2$s</string>
     <string name="rear_record_saving">正在保存…</string>
@@ -370,6 +401,8 @@
     <string name="rear_lyric_status_checking">检测中…</string>
     <string name="rear_lyric_in_aod_title">息屏时也显示歌词</string>
     <string name="rear_lyric_in_aod_summary">耗电略高</string>
+    <string name="rear_music_card_title">Farside 音乐卡片</string>
+    <string name="rear_music_card_summary">背屏音乐卡片改用模糊封面、流动配色和逐字歌词</string>
     <string name="rear_lyric_status_v4">已连接 · 4.x</string>
     <string name="rear_lyric_status_legacy">已连接 · 3.x</string>
     <string name="rear_lyric_status_unavailable">服务未生效</string>
@@ -381,19 +414,16 @@
     <string name="rear_music_summary_lyric_on">实时歌词已开启</string>
     <string name="rear_music_summary_lyric_off">实时歌词未开启</string>
     <string name="rear_live_update_title">背屏实时通知</string>
-    <string name="rear_live_update_access_title">允许背屏中心读取通知</string>
-    <string name="rear_live_update_access_checking">正在检查背屏支持情况…</string>
-    <string name="rear_live_update_access_unavailable">当前背屏中心版本没有实时通知功能</string>
-    <string name="rear_live_update_access_saved">背屏通知接收权限已更新</string>
-    <string name="rear_live_update_access_failed">通知接收权限更新失败，请检查 root 授权</string>
+    <string name="rear_live_update_checking">正在检查背屏支持情况…</string>
+    <string name="rear_live_update_unavailable">当前背屏中心版本没有实时通知功能</string>
     <string name="rear_live_update_demo_channel">实时通知演示</string>
     <string name="rear_live_update_demo_title">实时通知演示</string>
     <string name="rear_live_update_demo_text">两分钟倒计时正在进行</string>
     <string name="rear_live_update_demo_send">发送两分钟演示通知</string>
     <string name="rear_live_update_demo_stop">结束演示</string>
     <string name="rear_live_update_demo_posted">演示通知已发布</string>
-    <string name="rear_live_update_demo_permission">请允许 MiBackscreen 显示通知</string>
-    <string name="rear_live_update_demo_promotion">请在系统设置中允许 MiBackscreen 发布实时通知</string>
+    <string name="rear_live_update_demo_permission">请允许 Farside 显示通知</string>
+    <string name="rear_live_update_demo_promotion">请在系统设置中允许 Farside 发布实时通知</string>
     <string name="rear_live_update_demo_invalid">系统未接受这条实时通知的格式</string>
     <string name="rear_live_update_demo_failed">演示通知发布失败</string>
     <!-- 应用投放到背屏 / 拉回主屏 -->
@@ -415,8 +445,8 @@
     <string name="rear_cast_locked">请先解锁手机</string>
     <string name="rear_cast_denied">请求被系统拒绝</string>
     <string name="rear_cast_move_failed">移动应用失败</string>
-    <string name="rear_record_tile_label">MiBackscreen 背屏录屏</string>
-    <string name="rear_cast_tile_label">MiBackscreen 投到背屏</string>
+    <string name="rear_record_tile_label">Farside 背屏录屏</string>
+    <string name="rear_cast_tile_label">Farside 投到背屏</string>
     <string name="rear_cast_tile_busy">处理中…</string>
     <string name="rear_cast_toast_to_rear">已投到背屏：%1$s</string>
     <string name="rear_cast_toast_to_main">已拉回主屏：%1$s</string>
@@ -510,7 +540,16 @@
     <string name="rear_desktop_density_unchanged">不调整</string>
     <string name="rear_desktop_density_value">%1$d dpi</string>
     <string name="rear_desktop_density_pending">已保存，模块服务重连后生效</string>
-    <string name="rear_desktop_note_entry">打开背屏上的 MiBackscreen 应用卡；点按应用启动，长按置顶。</string>
+    <string name="rear_cast_density_title">投到背屏时也调整密度</string>
+    <string name="rear_cast_density_summary">用控制中心磁贴或背屏快捷面板投到背屏的应用，也按上面的密度显示，拉回主屏后恢复</string>
+    <string name="rear_display_reset_title">恢复背屏官方密度</string>
+    <string name="rear_display_reset_summary">关闭或移回背屏上打开的应用，把背屏密度恢复为系统原始值，并重启背屏中心</string>
+    <string name="rear_display_reset_action">恢复</string>
+    <string name="rear_display_reset_done">已恢复背屏官方密度</string>
+    <string name="rear_display_reset_failed">恢复失败，请重启手机后再试</string>
+    <string name="rear_avoid_camera_title">背屏应用避开摄像头</string>
+    <string name="rear_avoid_camera_summary">全屏视频、游戏等应用不再显示到摄像头下方，可用宽度会变窄；更新模块后需重启手机一次</string>
+    <string name="rear_desktop_note_entry">打开背屏上的 Farside 应用卡；点按应用启动，长按置顶。</string>
     <string name="rear_desktop_note_reboot">需要勾选「系统框架」和背屏中心作用域并重启手机。</string>
     <string name="rear_desktop_note_locked">先解锁主屏。锁屏时系统只允许内置名单里的应用显示在背屏。</string>
     <string name="rear_desktop_note_compat">部分应用在背屏上可能显示不正常。</string>
@@ -538,4 +577,19 @@
     <string name="rear_desktop_control_to_main">移到主屏</string>
     <string name="rear_desktop_control_exit">退出</string>
     <string name="rear_desktop_control_expand">展开控制条</string>
+
+    <string name="notice_dialog_title">公告</string>
+    <string name="notice_dialog_count">第 %1$d 条，共 %2$d 条</string>
+    <string name="notice_dialog_mute">不再提醒</string>
+    <string name="notice_dialog_later">稍后再看</string>
+    <string name="notice_dialog_next">下一条</string>
+    <string name="notice_dialog_done">知道了</string>
+    <string name="notice_level_important">重要</string>
+    <string name="notice_level_critical">紧急</string>
+    <string name="notice_type_notice">通知</string>
+    <string name="notice_type_activity">活动</string>
+    <string name="notice_type_maintenance">维护</string>
+    <string name="notice_type_update">更新</string>
+    <string name="notice_type_security">安全</string>
+    <string name="update_force_hint">这是一次必需的更新，更新后才能继续使用。</string>
 </resources>

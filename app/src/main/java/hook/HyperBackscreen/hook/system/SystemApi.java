@@ -1,9 +1,12 @@
 package hook.HyperBackscreen.hook.system;
 
+import android.annotation.SuppressLint;
+import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
 
@@ -25,6 +28,7 @@ import hook.HyperBackscreen.common.RearCastPolicy.TaskEntry;
  * <p>任务接口：{@code ActivityTaskManager.getService()}（IActivityTaskManager）的
  * {@code getAllRootTaskInfosOnDisplay}、{@code moveRootTaskToDisplay}、{@code removeTask}。
  * 用户接口：当前用户、用户解锁状态、按用户创建 Context、按用户启动 Activity 与发送广播。
+ * 进程接口：结束某个包的全部进程。
  */
 final class SystemApi {
     private static Object sTaskService;
@@ -102,6 +106,23 @@ final class SystemApi {
         }
     }
 
+    /**
+     * 把已有任务移到它所在屏的最前面（{@code startActivityFromRecents}，与从最近任务切回同一条路），
+     * 返回系统的启动结果码；接口缺失时抛出原因。
+     */
+    static int bringTaskToFront(int taskId, int displayId) throws Throwable {
+        if (sTaskService == null) throw new TaskApiException("task api not resolved", null);
+        Method start = findPublicMethod(sTaskService.getClass(), "startActivityFromRecents", int.class, Bundle.class);
+        if (start == null) throw new TaskApiException("startActivityFromRecents missing", null);
+        Bundle options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle();
+        try {
+            Object result = start.invoke(sTaskService, taskId, options);
+            return result instanceof Integer ? (Integer) result : Integer.MIN_VALUE;
+        } catch (InvocationTargetException error) {
+            throw error.getCause() != null ? error.getCause() : error;
+        }
+    }
+
     /** 结束任务；接口缺失或系统拒绝时返回 false。 */
     static boolean removeTask(int taskId) {
         if (sRemoveTask == null || sTaskService == null) return false;
@@ -110,6 +131,26 @@ final class SystemApi {
         } catch (Throwable error) {
             return false;
         }
+    }
+
+    /**
+     * 结束某个包的全部进程（所有用户，含 {@code 包名:子进程}），返回结束的进程数。
+     * system_server 能看到全部进程，也有向其它应用进程发信号的能力；进程退出后由系统按需重新拉起。
+     */
+    static int killPackageProcesses(@NonNull Context context, @NonNull String packageName) {
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
+        if (manager == null) return 0;
+        List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+        if (processes == null) return 0;
+        int killed = 0;
+        for (ActivityManager.RunningAppProcessInfo process : processes) {
+            String name = process.processName;
+            if (name == null || process.pid <= 0) continue;
+            if (!name.equals(packageName) && !name.startsWith(packageName + ":")) continue;
+            Process.killProcess(process.pid);
+            killed++;
+        }
+        return killed;
     }
 
     @NonNull
@@ -233,7 +274,9 @@ final class SystemApi {
     /**
      * 按用户发送广播并公开发送方身份（Context.sendBroadcastAsUser(Intent, UserHandle, String, Bundle)）；
      * 该重载缺失时退回不带选项的公开重载。
+     * 只在 system_server 里调用，进程本身持有 INTERACT_ACROSS_USERS；lint 按模块 App 的清单检查权限，这里不适用。
      */
+    @SuppressLint("MissingPermission")
     static void sendBroadcastAsUser(@NonNull Context context, @NonNull Intent intent, int userId,
                                     @Nullable Bundle options) throws Exception {
         UserHandle user = userHandle(userId);

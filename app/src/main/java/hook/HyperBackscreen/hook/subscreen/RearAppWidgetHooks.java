@@ -75,30 +75,11 @@ public final class RearAppWidgetHooks {
 
     public void install(@NonNull ClassLoader classLoader) {
         try {
-            // 没有选任何小部件时不要碰宿主的卡片面板：这套 hook 会重排
-            // SmartAssistantPanel 的页面列表与当前页下标，宿主自己的卡片（音乐卡片
-            // 就是其中一页）一旦被卷进去就可能整页消失，表现为"背屏原生音乐控件不见了"。
-            // 功能没开时保持宿主原样，等用户真的选了小部件再装。
-            if (currentSelection().isEmpty()) {
-                module.log(Log.INFO, TAG, "Rear widget: nothing selected, host panel left alone");
-                return;
-            }
             installPanelHook(classLoader);
-            installTapForwarding(classLoader);
             installLaunchOnMainDisplay();
         } catch (Throwable error) {
             module.log(Log.WARN, TAG, "Rear widget hooks failed", error);
         }
-    }
-
-    /**
-     * 用户选中的背屏小部件。上游 v1.3.2 重构时把这个辅助方法删掉了，但 install() 里的
-     * "没选小部件就不装 hook" 那段还在调用它（上游自己的 debug 构建也是因为这个失败的），
-     * 这里补回来：只读偏好，不需要 Context。
-     */
-    @NonNull
-    private List<String> currentSelection() {
-        return RearWidgetList.parse(PrefsBridge.readRearAppWidgetsForHook(module));
     }
 
     // ---- 页面列表 ----
@@ -185,17 +166,19 @@ public final class RearAppWidgetHooks {
         });
     }
 
+    /** 面板页面更新：唯一的实例方法 (int, List)void；不唯一时不挂。 */
     @Nullable
     private static Method findUpdateMethod(@NonNull Class<?> panelClass) {
-        Method fallback = null;
+        Method found = null;
         for (Method method : panelClass.getDeclaredMethods()) {
+            if (method.isBridge() || method.isSynthetic()) continue;
             Class<?>[] types = method.getParameterTypes();
             if (method.getReturnType() != void.class || Modifier.isStatic(method.getModifiers())) continue;
             if (types.length != 2 || types[0] != int.class || types[1] != List.class) continue;
-            if ("f".equals(method.getName())) return method;
-            if (fallback == null) fallback = method;
+            if (found != null) return null;
+            found = method;
         }
-        return fallback;
+        return found;
     }
 
     /** 去掉模块以前加的页面（它们会被宿主存回 widget.json，下次载入又回来）。 */
@@ -287,7 +270,7 @@ public final class RearAppWidgetHooks {
                         if (m.getReturnType() == boolean.class) return false;
                         if ("hashCode".equals(m.getName())) return System.identityHashCode(proxy);
                         if ("equals".equals(m.getName())) return a != null && a.length == 1 && a[0] == proxy;
-                        if ("toString".equals(m.getName())) return "MiBackscreenCardState";
+                        if ("toString".equals(m.getName())) return "FarsideCardState";
                         return null;
                     });
             module.hookMethodIfPresent(method, "Page#" + method.getName() + " card state", chain -> {
@@ -565,15 +548,11 @@ public final class RearAppWidgetHooks {
      * 背屏中心在 {@code SubScreenLauncher.dispatchTouchEvent} 里先把事件交给自己的手势管理器，
      * 下拉面板打开时整串事件都被它吃掉，小部件收不到。这里只认「轻点」：按下和抬起都落在模块的小部件上、
      * 位移不超过 touchSlop、时间短于长按，就在抬起后给小部件补发一次按下 + 抬起；滑动照常交给面板。
+     *
+     * <p>同一个方法只能挂一次 hook，事件由 {@link SubScreenCenterHooks} 的那一个 hook 转发过来。
      */
-    private void installTapForwarding(@NonNull ClassLoader classLoader) throws ClassNotFoundException {
-        Class<?> launcher = classLoader.loadClass(Constants.SUBSCREEN_LAUNCHER_ACTIVITY_CLASS);
-        Method dispatch = findDeclaredMethod(launcher, "dispatchTouchEvent", android.view.MotionEvent.class);
-        module.hookMethodIfPresent(dispatch, "SubScreenLauncher#dispatchTouchEvent", chain -> {
-            Object arg = chain.getArgs().isEmpty() ? null : chain.getArgs().get(0);
-            if (arg instanceof android.view.MotionEvent) trackTap((android.view.MotionEvent) arg);
-            return chain.proceed();
-        });
+    public void onLauncherTouch(@NonNull android.view.MotionEvent event) {
+        trackTap(event);
     }
 
     private void trackTap(@NonNull android.view.MotionEvent event) {

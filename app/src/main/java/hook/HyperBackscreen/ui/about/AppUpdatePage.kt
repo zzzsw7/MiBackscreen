@@ -54,9 +54,9 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 private const val LAST_CHECKED_KEY = "last_update_check_at"
 
 /**
- * 「应用更新」二级页：检查更新、自动检测开关、当前版本。
+ * 「更新」二级页：检查更新、自动检测开关、当前版本。
  *
- * 检查本身复用 [UpdateChecker]（带 10 分钟节流），检测到新版时弹 [UpdateDialog]。
+ * 检查本身复用 [UpdateChecker]（按服务端建议的间隔节流），检测到新版时弹 [UpdateDialog]。
  */
 @Composable
 internal fun AppUpdatePage(
@@ -82,14 +82,13 @@ internal fun AppUpdatePage(
     // 最近一次检查失败（断网 / 接口限流）：单独提示，不能混成「已是最新」。
     var checkFailed by remember { mutableStateOf(UpdateChecker.lastCheckFailed) }
     var showUpdateDialog by remember { mutableStateOf(false) }
-    var downloadFailed by remember { mutableStateOf(false) }
 
 
     fun checkNow() {
         if (checking) return
         checking = true
         scope.launch {
-            val result = UpdateChecker.check(force = true)
+            val result = UpdateChecker.check(context, force = true)
             checking = false
             when (result) {
                 is UpdateCheckResult.Available -> {
@@ -123,10 +122,7 @@ internal fun AppUpdatePage(
                 checkFailed = checkFailed,
                 lastCheckedAt = lastCheckedAt,
                 onCheck = ::checkNow,
-                onViewUpdate = {
-                    downloadFailed = false
-                    showUpdateDialog = true
-                }
+                onViewUpdate = { showUpdateDialog = true }
             )
         }
         item {
@@ -161,14 +157,7 @@ internal fun AppUpdatePage(
 
     UpdateDialog(
         update = if (showUpdateDialog) knownUpdate else null,
-        downloadFailed = downloadFailed,
-        onDownload = {
-            knownUpdate?.let {
-                downloadFailed = !UpdateChecker.openDownload(context, it)
-                if (!downloadFailed) showUpdateDialog = false
-            }
-        },
-        onDismiss = { showUpdateDialog = false; downloadFailed = false }
+        onDismiss = { showUpdateDialog = false }
     )
 }
 

@@ -23,7 +23,11 @@ import org.json.JSONObject;
 
 import hook.HyperBackscreen.bridge.PrefsBridge;
 import hook.HyperBackscreen.common.Constants;
+import hook.HyperBackscreen.common.NativeRearFeatures;
 import hook.HyperBackscreen.hook.ModuleMain;
+import hook.HyperBackscreen.hook.target.AssistantTargets;
+import hook.HyperBackscreen.hook.target.TargetMembers;
+import hook.HyperBackscreen.hook.target.TargetResolver;
 
 /**
  * 智能助理（{@code com.miui.personalassistant}）进程里的 Hook：环境信号伪装为 18 Pro 背屏设备，
@@ -38,35 +42,32 @@ public final class PersonalAssistantHooks {
 
     public void installPersonalAssistantStoreHooks(@NonNull ClassLoader classLoader) {
         installPanelCardPreviewRefresh(classLoader);
+        // 环境信号伪装与预置目录替换都属于 18 Pro 系列背屏功能的解锁：系统已原生支持时不装。
+        if (NativeRearFeatures.isNative()) return;
 
-        Class<?> commonParamsClass = findClass(
-                Constants.PERSONAL_ASSISTANT_COMMON_PARAMS_CLASS,
-                classLoader);
-        if (commonParamsClass == null) {
-            module.log(Log.WARN, Constants.LOG_TAG,
-                    "Personal assistant hook target missing: "
-                            + Constants.PERSONAL_ASSISTANT_COMMON_PARAMS_CLASS);
-            return;
-        }
-
-        module.hookMethodIfPresent(
-                commonParamsClass,
-                Constants.PERSONAL_ASSISTANT_ENVIRONMENT_SIGNAL_METHOD,
-                new Class[]{Context.class, String.class},
-                Constants.PERSONAL_ASSISTANT_COMMON_PARAMS_CLASS + "#"
-                        + Constants.PERSONAL_ASSISTANT_ENVIRONMENT_SIGNAL_METHOD,
-                chain -> {
-                    Object result = chain.proceed();
-                    if (result instanceof JSONObject environmentSignal) {
-                        if (!PrefsBridge.shouldEnable18ProFeatures(module)) return result;
-                        environmentSignal.put("phoneDevice",
-                                Constants.PERSONAL_ASSISTANT_REAR_DEVICE);
-                        environmentSignal.put("phoneModel",
-                                Constants.PERSONAL_ASSISTANT_REAR_MODEL);
+        // 环境信号：公共参数类里唯一的 (Context, String)JSONObject。
+        Class<?> commonParamsClass = TargetResolver.resolveClass(classLoader, AssistantTargets.COMMON_PARAMS);
+        Method signalMethod = commonParamsClass == null ? null
+                : TargetMembers.uniqueMethod(commonParamsClass, JSONObject.class, Context.class, String.class);
+        if (signalMethod == null) {
+            module.log(Log.WARN, Constants.LOG_TAG, "Personal assistant environment signal target missing");
+        } else {
+            module.hookMethodIfPresent(
+                    signalMethod,
+                    commonParamsClass.getName() + "#" + signalMethod.getName(),
+                    chain -> {
+                        Object result = chain.proceed();
+                        if (result instanceof JSONObject environmentSignal) {
+                            if (!PrefsBridge.shouldEnable18ProFeatures(module)) return result;
+                            environmentSignal.put("phoneDevice",
+                                    Constants.PERSONAL_ASSISTANT_REAR_DEVICE);
+                            environmentSignal.put("phoneModel",
+                                    Constants.PERSONAL_ASSISTANT_REAR_MODEL);
+                        }
+                        return result;
                     }
-                    return result;
-                }
-        );
+            );
+        }
 
         Class<?> repositoryClass = findClass(
                 Constants.PERSONAL_ASSISTANT_STORE_REPOSITORY_CLASS,
@@ -74,13 +75,13 @@ public final class PersonalAssistantHooks {
         Class<?> responseClass = findClass(
                 Constants.PERSONAL_ASSISTANT_STORE_RESPONSE_CLASS,
                 classLoader);
-        if (repositoryClass != null && responseClass != null) {
+        // 云端目录转换：仓库里唯一的静态 (仓库, 响应)List。
+        Method convert = repositoryClass == null || responseClass == null ? null
+                : TargetMembers.uniqueMethod(repositoryClass, List.class, repositoryClass, responseClass);
+        if (convert != null) {
             module.hookMethodIfPresent(
-                    repositoryClass,
-                    Constants.PERSONAL_ASSISTANT_STORE_CONVERT_METHOD,
-                    new Class[]{repositoryClass, responseClass},
-                    Constants.PERSONAL_ASSISTANT_STORE_REPOSITORY_CLASS + "#"
-                            + Constants.PERSONAL_ASSISTANT_STORE_CONVERT_METHOD,
+                    convert,
+                    Constants.PERSONAL_ASSISTANT_STORE_REPOSITORY_CLASS + "#" + convert.getName(),
                     chain -> {
                         Object result = chain.proceed();
                         logBackScreenStoreData("cloud", result);
@@ -92,16 +93,16 @@ public final class PersonalAssistantHooks {
                     "Personal assistant store repository hook target missing");
         }
 
-        Class<?> presetParserClass = findClass(
-                Constants.PERSONAL_ASSISTANT_PRESET_PARSER_CLASS,
-                classLoader);
-        if (presetParserClass != null) {
+        // 预置目录：解析类里唯一的 ()ArrayList。
+        Class<?> presetParserClass = TargetResolver.resolveClass(classLoader, AssistantTargets.PRESET_PARSER);
+        Method parsePreset = presetParserClass == null ? null
+                : TargetMembers.uniqueMethod(presetParserClass, ArrayList.class);
+        if (parsePreset == null) {
+            module.log(Log.WARN, Constants.LOG_TAG, "Personal assistant preset parser target missing");
+        } else {
             module.hookMethodIfPresent(
-                    presetParserClass,
-                    Constants.PERSONAL_ASSISTANT_PRESET_PARSE_METHOD,
-                    new Class[]{},
-                    Constants.PERSONAL_ASSISTANT_PRESET_PARSER_CLASS + "#"
-                            + Constants.PERSONAL_ASSISTANT_PRESET_PARSE_METHOD,
+                    parsePreset,
+                    presetParserClass.getName() + "#" + parsePreset.getName(),
                     chain -> {
                         Object result = chain.proceed();
                         if (PrefsBridge.shouldEnable18ProFeatures(module)) {
@@ -121,13 +122,13 @@ public final class PersonalAssistantHooks {
     }
 
     /**
-     * 「我的应用卡」点进 MiBackscreen 卡片后，详情页由智能助理显示预览图。它用 Glide 按<b>文件路径</b>
+     * 「我的应用卡」点进 Farside 卡片后，详情页由智能助理显示预览图。它用 Glide 按<b>文件路径</b>
      * 缓存图片（没有带修改时间的签名），而模块每次面板设置变化都在同一路径重画预览 PNG，
      * 所以列表里的小卡片已经是新面板，详情页却一直拿缓存里的旧图。
      *
-     * <p>这里在详情页创建前比较模块两张预览图的「修改时间 + 大小」，和上次记下的不一样就清掉
-     * 智能助理的 Glide 内存缓存和磁盘缓存，让它重新读文件。Glide 的缓存键算不出来，只能整体清；
-     * 但只在预览图真的变过、并且用户打开了应用卡详情时才清一次，代价是其它卡片缩略图重新解码一遍。
+     * <p>这里在详情页创建前比较模块两张预览图和应用卡图标的「修改时间 + 大小」，和上次记下的不一样
+     * 就清掉智能助理的 Glide 内存缓存和磁盘缓存，让它重新读文件。Glide 的缓存键算不出来，只能整体清；
+     * 但只在这些图片真的变过、并且用户打开了应用卡详情时才清一次，代价是其它卡片缩略图重新解码一遍。
      */
     private void installPanelCardPreviewRefresh(@NonNull ClassLoader classLoader) {
         Class<?> detailActivity = findClass(
@@ -154,7 +155,8 @@ public final class PersonalAssistantHooks {
     private void refreshStalePanelCardPreview(@NonNull Context context, @NonNull ClassLoader classLoader) {
         try {
             String stamp = previewStamp(Constants.MODULE_PANEL_CARD_PREVIEW_LIGHT)
-                    + "|" + previewStamp(Constants.MODULE_PANEL_CARD_PREVIEW_DARK);
+                    + "|" + previewStamp(Constants.MODULE_PANEL_CARD_PREVIEW_DARK)
+                    + "|" + previewStamp(Constants.MODULE_PANEL_CARD_ICON);
             SharedPreferences prefs = context.getSharedPreferences(PANEL_PREVIEW_PREFS, Context.MODE_PRIVATE);
             if (stamp.equals(prefs.getString(PANEL_PREVIEW_STAMP_KEY, null))) return;
 
@@ -171,7 +173,7 @@ public final class PersonalAssistantHooks {
                 } catch (Throwable error) {
                     module.log(Log.WARN, Constants.LOG_TAG, "Glide disk cache clear failed", error);
                 }
-            }, "MiBackscreen-GlideClear");
+            }, "Farside-GlideClear");
             clearer.start();
             // 等磁盘缓存清完再让详情页去加载，否则它可能抢先读到旧缓存；缓存只有几 MB，通常几十毫秒。
             clearer.join(PANEL_PREVIEW_CLEAR_WAIT_MILLIS);
@@ -231,10 +233,12 @@ public final class PersonalAssistantHooks {
                 return null;
             }
 
-            Method convertCategory = parserClass.getDeclaredMethod(
-                    "a",
-                    presetCategoryClass,
-                    String.class);
+            // 分类转换：解析类里唯一的 (PresetCategory, String) 方法。
+            Method convertCategory = TargetMembers.uniqueMethod(parserClass, null, presetCategoryClass, String.class);
+            if (convertCategory == null) {
+                module.log(Log.WARN, Constants.LOG_TAG, "BackScreenStore preset category converter missing");
+                return null;
+            }
             convertCategory.setAccessible(true);
             Locale locale = Locale.getDefault();
             String localeKey = locale.getLanguage() + "_" + locale.getCountry();
