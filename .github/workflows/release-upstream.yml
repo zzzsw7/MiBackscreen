@@ -34,8 +34,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # 用带 token 的 gh api：匿名 curl 在 runner 上会被限流。
-          TAG=$(gh api 'repos/chuan2033/MiBackscreen/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].tag_name' 2>/dev/null || true)
-          gh api 'repos/chuan2033/MiBackscreen/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].body // ""' > upstream-notes.md 2>/dev/null || : > upstream-notes.md
+          TAG=$(gh api 'repos/chuan2033/Farside/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].tag_name' 2>/dev/null || true)
+          gh api 'repos/chuan2033/Farside/releases?per_page=5' --jq '[.[] | select(.draft | not)][0].body // ""' > upstream-notes.md 2>/dev/null || : > upstream-notes.md
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           # 版本号只留数字三段（1.3.0），再接递增编号 → 1.3.0.<n>：模块自己按 "." 分段转整数比较，
           # "1.3.0-4" 的第三段会被当成 0，永远和 "1.3.0.<n>" 前几段相等。
@@ -65,7 +65,7 @@ jobs:
           # 上游的背屏附加资源模块（ksu-module，MiBackscreen_v*.zip）是拿 ROM 解包在本地打的，
           # CI 里没法重建，所以直接把它随上游 release 一起带过来。
           mkdir -p upstream-assets
-          gh release download "$TAG" --repo chuan2033/MiBackscreen --pattern '*.zip' -D upstream-assets || true
+          gh release download "$TAG" --repo chuan2033/Farside --pattern '*.zip' -D upstream-assets || true
           ls -l upstream-assets || true
 
       - name: Merge upstream release
@@ -75,7 +75,7 @@ jobs:
         run: |
           git config user.name "release-bot"
           git config user.email "release-bot@users.noreply.github.com"
-          git remote add upstream https://github.com/chuan2033/MiBackscreen.git || true
+          git remote add upstream https://github.com/chuan2033/Farside.git || true
           # 只合并上游发布出来的那个 tag（不是 main）：这样界面跟着上游的"发布版"走，
           # 不会被未发布的 main 带走；冲突则失败、不构建不发版。
           # 不能 "git fetch --tags"：本仓库自己发布的 $TAG 同名 tag 会让 fetch 报 would clobber
@@ -136,6 +136,12 @@ jobs:
           chmod +x gradlew
           # 跳过 lintVital：它的 lint 工具依赖（commons-compress → commons-parent）在镜像仓库
           # 上 HEAD 请求会失败，构建因此挂掉；lint 不参与产物，发布构建不需要它。
+          # 上游 v1.4.x 起 release 构建强制要求 aegis.properties（公告/检查更新用的服务端地址）。
+          # 本 fork 不接那个服务，用 example 里的占位值让它通过；AEGIS_BASE_URL 指向 example，
+          # 客户端请求会失败并静默关闭，模块本体功能不受影响。
+          if [ ! -f aegis.properties ]; then
+            cp aegis.properties.example aegis.properties
+          fi
           MB_VERSION_NAME="$VER" MB_VERSION_CODE="$((17 + SUFFIX))" \
             ./gradlew :app:assembleRelease --no-daemon --console=plain \
               -x :app:lintVitalRelease -x :app:lintVitalAnalyzeRelease
