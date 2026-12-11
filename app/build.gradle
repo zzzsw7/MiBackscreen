@@ -88,8 +88,11 @@ android {
         applicationId "hook.HyperBackscreen"
         minSdk 36
         targetSdk 36
-        versionCode 21
-        versionName "1.4.1"
+        // 发布流水线把发布用的版本号传进来（-MB_VERSION_CODE / MB_VERSION_NAME）：
+        // 装上的包和被发布的 tag 必须一致，否则模块的更新检查会一直提示同一个 release。
+        // 没传时回落到上游这一版的基线（1.4.1 = 21）。
+        versionCode Integer.parseInt(System.getenv("MB_VERSION_CODE") ?: "21")
+        versionName ((System.getenv("MB_VERSION_NAME") ?: "1.4.1") as String)
         // DexKit 只在 arm64 真机上跑，x86_64 只服务模拟器，整包体积省一半。
         ndk {
             abiFilters "arm64-v8a"

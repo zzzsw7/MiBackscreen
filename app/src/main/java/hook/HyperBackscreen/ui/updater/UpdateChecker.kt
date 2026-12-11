@@ -144,9 +144,11 @@ object UpdateChecker {
     }
 
     private suspend fun fetch(context: Context): Pair<UpdateCheckResult, Long>? {
+        // 本 fork：不接上游的 Aegis 发布中心（那需要作者的服务端 appKey），
+        // 没有 aegis.properties 时改查本仓库的 GitHub releases —— 也就是我们自己的构建。
         if (!AegisEndpoint.isConfigured) {
-            Log.w(TAG, "update check skipped: aegis.properties is missing")
-            return null
+            val result = fetchFromForkReleases()
+            return result?.let { it to DEFAULT_INTERVAL_MS / 1000 }
         }
         return try {
             val locale = Locale.getDefault()
@@ -216,7 +218,8 @@ object UpdateChecker {
 
     /** 逐页取完：服务端每页最多 50 条。 */
     private suspend fun readHistory(context: Context): List<UpdateInfo> {
-        check(AegisEndpoint.isConfigured) { "aegis.properties is missing" }
+        // 本 fork：与 fetch 同口径 —— 没有 Aegis 配置就用本仓库的 GitHub releases。
+        if (!AegisEndpoint.isConfigured) return readForkHistory()
         val deviceId = AegisEndpoint.deviceId(context)
         val releases = ArrayList<UpdateInfo>()
         var page = 1
@@ -344,6 +347,140 @@ object UpdateChecker {
     )
 
     private fun ReleaseView.notesOf() = ReleaseNotes(version, notesMarkdown, notes, summary, title, updateType)
+
+    // ───────────── 本 fork 的 GitHub 更新源（2026-12-11）─────────────
+    //
+    // 上游 v1.4.x 起把「检查更新」整体挪到了他们自己的 Aegis 发布中心
+    // （需要作者服务端的 baseUrl + appKey，客户端不比较版本号，由服务端判定）。
+    // 本 fork 不接那个后端 —— 没有 aegis.properties 时改查**本仓库自己的 releases**，
+    // 也就是 release-upstream.yml 每次构建出来的包，保证「应用更新」提示的是我们的版本。
+    //
+    // 只读 JSON、只用 HttpURLConnection：不引第三方库，也不依赖 Aegis SDK。
+
+    private const val FORK_OWNER = "zzzsw7"
+    private const val FORK_REPO = "MiBackscreen"
+    private const val FORK_RELEASES_URL =
+        "https://api.github.com/repos/" + FORK_OWNER + "/" + FORK_REPO + "/releases"
+    private const val FORK_TIMEOUT_MS = 15_000
+
+    /** 本仓库 releases 的原始 JSON（新的在前，最多 30 条）。失败抛异常，由调用方降级。 */
+    private fun fetchForkReleasesJson(): org.json.JSONArray {
+        val conn = java.net.URL(FORK_RELEASES_URL + "?per_page=30")
+            .openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = FORK_TIMEOUT_MS
+        conn.readTimeout = FORK_TIMEOUT_MS
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.setRequestProperty("User-Agent", "MiBackscreen-fork-updater")
+        try {
+            check(conn.responseCode == 200) { "GitHub HTTP ${conn.responseCode}" }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            return org.json.JSONArray(text)
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }
+
+    /** 从 tag 里取 versionCode：本 fork 的 tag 形如 `v1.4.1.29950269`，最后一段就是 code。 */
+    private fun codeOfTag(tag: String): Long {
+        val parts = tag.removePrefix("v").split('.')
+        return parts.lastOrNull()?.toLongOrNull() ?: 0L
+    }
+
+    /**
+     * 本 fork 的更新检查：拿 releases 里第一条非 draft / 非 prerelease、且版本码比本机大的。
+     *
+     * 只比 `versionCode` —— 与模块原本的「.分段转整数」口径一致，不解析语义化版本。
+     */
+    private fun fetchFromForkReleases(): UpdateCheckResult? = try {
+        val array = fetchForkReleasesJson()
+        val local = BuildConfig.VERSION_CODE.toLong()
+        var best: UpdateInfo? = null
+        for (i in 0 until array.length()) {
+            val rel = array.getJSONObject(i)
+            if (rel.optBoolean("draft")) continue
+            if (rel.optBoolean("prerelease")) continue
+            val tag = rel.optString("tag_name")
+            val code = codeOfTag(tag)
+            if (code <= local) continue
+            val assets = rel.optJSONArray("assets") ?: continue
+            for (j in 0 until assets.length()) {
+                val asset = assets.getJSONObject(j)
+                val name = asset.optString("name")
+                if (!name.endsWith(".apk")) continue
+                val url = asset.optString("browser_download_url")
+                if (url.isEmpty()) continue
+                val body = if (rel.isNull("body")) "" else rel.optString("body")
+                val info = UpdateInfo(
+                    releaseId = rel.optLong("id"),
+                    versionName = tag.removePrefix("v"),
+                    versionCode = code,
+                    title = rel.optString("name").ifBlank { tag },
+                    publishedAt = rel.optString("published_at"),
+                    notes = ReleaseNotes(
+                        versionName = tag.removePrefix("v"),
+                        markdown = body,
+                        html = "",
+                        summary = body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
+                        title = rel.optString("name"),
+                    ),
+                    downloadUrl = url,
+                    assetId = asset.optLong("id"),
+                    fileSize = asset.optLong("size"),
+                )
+                if (best == null || info.versionCode > best.versionCode) best = info
+                break
+            }
+        }
+        if (best != null) UpdateCheckResult.Available(best) else UpdateCheckResult.UpToDate
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        Log.w(TAG, "fork release check failed", e)
+        null
+    }
+
+    /** 版本历史：本仓库的全部正式版，新的在前。 */
+    private fun readForkHistory(): List<UpdateInfo> {
+        val array = fetchForkReleasesJson()
+        val list = ArrayList<UpdateInfo>()
+        for (i in 0 until array.length()) {
+            val rel = array.getJSONObject(i)
+            if (rel.optBoolean("draft") || rel.optBoolean("prerelease")) continue
+            val tag = rel.optString("tag_name")
+            val assets = rel.optJSONArray("assets") ?: continue
+            var url = ""
+            var assetId = 0L
+            var size = 0L
+            for (j in 0 until assets.length()) {
+                val asset = assets.getJSONObject(j)
+                if (!asset.optString("name").endsWith(".apk")) continue
+                url = asset.optString("browser_download_url")
+                assetId = asset.optLong("id")
+                size = asset.optLong("size")
+                break
+            }
+            val body = if (rel.isNull("body")) "" else rel.optString("body")
+            list += UpdateInfo(
+                releaseId = rel.optLong("id"),
+                versionName = tag.removePrefix("v"),
+                versionCode = codeOfTag(tag),
+                title = rel.optString("name").ifBlank { tag },
+                publishedAt = rel.optString("published_at"),
+                notes = ReleaseNotes(
+                    versionName = tag.removePrefix("v"),
+                    markdown = body,
+                    html = "",
+                    summary = body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
+                    title = rel.optString("name"),
+                ),
+                downloadUrl = url,
+                assetId = assetId,
+                fileSize = size,
+            )
+        }
+        Log.i(TAG, "fork release history: ${list.size} versions")
+        return list.sortedByDescending { it.versionCode }
+    }
 
     private const val TAG = "Farside"
 }

@@ -136,9 +136,10 @@ jobs:
           chmod +x gradlew
           # 跳过 lintVital：它的 lint 工具依赖（commons-compress → commons-parent）在镜像仓库
           # 上 HEAD 请求会失败，构建因此挂掉；lint 不参与产物，发布构建不需要它。
-          # 上游 v1.4.x 起 release 构建强制要求 aegis.properties（公告/检查更新用的服务端地址）。
-          # 本 fork 不接那个服务，用 example 里的占位值让它通过；AEGIS_BASE_URL 指向 example，
-          # 客户端请求会失败并静默关闭，模块本体功能不受影响。
+          # 上游 v1.4.x 起 release 构建强制要求 aegis.properties（他们那套公告/检查更新服务端）。
+          # 本 fork 不接那个后端：UpdateChecker 在没有 Aegis 配置时会改查**本仓库的 GitHub releases**
+          # （见 UpdateChecker.fetchFromForkReleases），所以这里只提供占位值让构建通过，
+          # Aegis 相关功能整体关闭，模块的「应用更新」照常工作。
           if [ ! -f aegis.properties ]; then
             cp aegis.properties.example aegis.properties
           fi
